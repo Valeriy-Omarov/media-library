@@ -1,0 +1,9 @@
+{
+  "id": "films/slovo-patsana/s2",
+  "type": "film",
+  "subtype": "series_season",
+  "title": "Слово пацана",
+  "subtitle": "Сезон 2",
+  "series": "slovo-patsana",
+  "season": 2
+}

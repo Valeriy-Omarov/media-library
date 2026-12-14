@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Media Library</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body class="catalog-page">
+    <div class="catalog">
+      <header class="catalog__header">
+        <div>
+          <div class="brand">Media Library</div>
+          <p class="tagline">Фильмы · книги · музыка → промпты, изображения, GLB, сцены Mesh → Points</p>
+        </div>
+        <a class="btn btn--primary" href="/mesh/">Открыть Mesh → Points</a>
+      </header>
+
+      <nav class="catalog__filters" id="filters">
+        <button type="button" class="chip is-active" data-type="all">Все</button>
+        <button type="button" class="chip" data-type="film">Фильмы</button>
+        <button type="button" class="chip" data-type="book">Книги</button>
+        <button type="button" class="chip" data-type="music">Музыка</button>
+      </nav>
+
+      <div class="catalog__grid" id="grid">
+        <p class="catalog__empty" id="empty">Загрузка библиотеки…</p>
+      </div>
+    </div>
+    <script type="module" src="/src/catalog/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>FBX / GLB → Points</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="app">
+      <aside class="panel">
+        <header class="panel__header">
+          <a class="back-link" href="/">← Библиотека</a>
+          <div class="brand">Mesh → Points</div>
+          <p class="tagline">FBX / GLB в облако точек с цветом с текстуры</p>
+        </header>
+
+        <div class="groups">
+          <details class="group" open>
+            <summary class="group__summary">Геометрия</summary>
+            <div class="group__body">
+              <label class="dropzone" id="dropzone">
+                <input
+                  type="file"
+                  id="file-input"
+                  accept=".fbx,.glb,.gltf,model/gltf-binary,model/gltf+json,model/fbx"
+                  hidden
+                />
+                <span class="dropzone__title">Перетащи FBX / GLB сюда</span>
+                <span class="dropzone__hint">или кликни, чтобы выбрать файл</span>
+              </label>
+
+              <label class="dropzone dropzone--texture" id="texture-dropzone">
+                <input
+                  type="file"
+                  id="texture-input"
+                  accept="image/*,.png,.jpg,.jpeg,.webp,.tga,.bmp"
+                  multiple
+                  hidden
+                />
+                <span class="dropzone__title">Текстуры</span>
+                <span class="dropzone__hint" id="texture-hint">png / jpg / webp — можно несколько</span>
+              </label>
+
+              <div class="meta" id="meta">Файл не загружен</div>
+
+              <label class="control">
+                <div class="control__row">
+                  <span>Up axis</span>
+                </div>
+                <div class="segmented" id="up-axis">
+                  <button type="button" data-up="y" class="is-active">Y-up</button>
+                  <button type="button" data-up="z">Z-up (DCC)</button>
+                </div>
+              </label>
+
+              <label class="control">
+                <div class="control__row">
+                  <span>Debug mesh</span>
+                </div>
+                <div class="segmented" id="debug-mesh">
+                  <button type="button" data-debug="off" class="is-active">Off</button>
+                  <button type="button" data-debug="on">On</button>
+                </div>
+              </label>
+            </div>
+          </details>
+
+          <details class="group" open>
+            <summary class="group__summary">Точки</summary>
+            <div class="group__body">
+              <label class="control">
+                <div class="control__row">
+                  <span>Count</span>
+                </div>
+                <input
+                  id="count"
+                  class="number-input number-input--block"
+                  type="number"
+                  min="1"
+                  max="2000000"
+                  step="1"
+                  value="50000"
+                />
+              </label>
+
+              <label class="control">
+                <div class="control__row">
+                  <span>Jitter</span>
+                  <input
+                    id="jitter-value"
+                    class="number-input"
+                    type="number"
+                    min="0"
+                    max="2"
+                    step="0.001"
+                    value="0.02"
+                  />
+                </div>
+                <input id="jitter" type="range" min="0" max="0.2" step="0.001" value="0.02" />
+              </label>
+
+              <label class="control">
+                <div class="control__row">
+                  <span>Seed</span>
+                  <input
+                    id="seed-value"
+                    class="number-input"
+                    type="number"
+                    min="0"
+                    max="999999"
+                    step="1"
+                    value="1"
+                  />
+                </div>
+                <input id="seed" type="range" min="0" max="9999" step="1" value="1" />
+              </label>
+
+              <label class="control">
+                <div class="control__row">
+                  <span>Brightness</span>
+                  <input
+                    id="brightness-value"
+                    class="number-input"
+                    type="number"
+                    min="0"
+                    max="4"
+                    step="0.01"
+                    value="1.5"
+                  />
+                </div>
+                <input id="brightness" type="range" min="0" max="2" step="0.01" value="1.5" />
+              </label>
+
+              <label class="control">
+                <div class="control__row">
+                  <span>Backface cull</span>
+                </div>
+                <div class="segmented" id="backface-cull">
+                  <button type="button" data-cull="on" class="is-active">On</button>
+                  <button type="button" data-cull="off">Off</button>
+                </div>
+              </label>
+
+              <label class="control">
+                <div class="control__row">
+                  <span>Occluded opacity</span>
+                  <input
+                    id="occluded-opacity-value"
+                    class="number-input"
+                    type="number"
+                    min="0"
+                    max="1"
+                    step="0.01"
+                    value="0.3"
+                  />
+                </div>
+                <input id="occluded-opacity" type="range" min="0" max="1" step="0.01" value="0.3" />
+              </label>
+
+              <label class="control">
+                <div class="control__row">
+                  <span>Shape</span>
+                </div>
+                <div class="segmented" id="shape">
+                  <button type="button" data-shape="circle" class="is-active">Circle</button>
+                  <button type="button" data-shape="square">Square</button>
+                </div>
+              </label>
+
+              <label class="control">
+                <div class="control__row">
+                  <span>Shape size X</span>
+                  <input
+                    id="size-x-value"
+                    class="number-input"
+                    type="number"
+                    min="0.1"
+                    max="200"
+                    step="0.1"
+                    value="4"
+                  />
+                </div>
+                <input id="size-x" type="range" min="0.5" max="40" step="0.1" value="4" />
+              </label>
+
+              <label class="control">
+                <div class="control__row">
+                  <span>Shape size Y</span>
+                  <input
+                    id="size-y-value"
+                    class="number-input"
+                    type="number"
+                    min="0.1"
+                    max="200"
+                    step="0.1"
+                    value="4"
+                  />
+                </div>
+                <input id="size-y" type="range" min="0.5" max="40" step="0.1" value="4" />
+              </label>
+
+              <button type="button" id="regenerate" class="btn btn--primary" disabled>Rebuild points</button>
+            </div>
+          </details>
+
+          <details class="group" open>
+            <summary class="group__summary">Линии</summary>
+            <div class="group__body">
+              <label class="control">
+                <div class="control__row">
+                  <span>Streaks</span>
+                </div>
+                <div class="segmented" id="streaks">
+                  <button type="button" data-streaks="off">Off</button>
+                  <button type="button" data-streaks="on" class="is-active">On</button>
+                </div>
+              </label>
+
+              <label class="control">
+                <div class="control__row">
+                  <span>Streak threshold</span>
+                  <input
+                    id="streak-threshold-value"
+                    class="number-input"
+                    type="number"
+                    min="0"
+                    max="1"
+                    step="0.01"
+                    value="0.6"
+                  />
+                </div>
+                <input id="streak-threshold" type="range" min="0" max="1" step="0.01" value="0.6" />
+              </label>
+
+              <label class="control">
+                <div class="control__row">
+                  <span>Streak opacity</span>
+                  <input
+                    id="streak-opacity-value"
+                    class="number-input"
+                    type="number"
+                    min="0"
+                    max="1"
+                    step="0.01"
+                    value="0.1"
+                  />
+                </div>
+                <input id="streak-opacity" type="range" min="0" max="1" step="0.01" value="0.1" />
+              </label>
+
+              <label class="control">
+                <div class="control__row">
+                  <span>Streak width</span>
+                  <input
+                    id="streak-width-value"
+                    class="number-input"
+                    type="number"
+                    min="0.25"
+                    max="20"
+                    step="0.05"
+                    value="2"
+                  />
+                </div>
+                <input id="streak-width" type="range" min="0.25" max="8" step="0.05" value="2" />
+              </label>
+            </div>
+          </details>
+
+          <details class="group">
+            <summary class="group__summary">Экспорт</summary>
+            <div class="group__body">
+              <div class="actions__export">
+                <button type="button" id="export-ply" class="btn" disabled>PLY</button>
+                <button type="button" id="export-json" class="btn" disabled>JSON</button>
+                <button type="button" id="export-npy" class="btn" disabled>NPY</button>
+              </div>
+              <button type="button" id="export-scene" class="btn" disabled>Scene JSON</button>
+            </div>
+          </details>
+        </div>
+      </aside>
+      <main class="viewport" id="viewport"></main>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

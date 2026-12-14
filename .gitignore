@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.DS_Store
+*.log
+.env
+.env.*
+.netlify/
+public/inbox/*
+!public/inbox/.gitkeep
+!public/inbox/.gitignore

@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "films/kiberderevnya/s1",
+      "type": "film",
+      "subtype": "series_season",
+      "title": "Кибердеревня",
+      "subtitle": "Сезон 1",
+      "path": "films/kiberderevnya/seasons/s1",
+      "preview": "films/kiberderevnya/seasons/s1/images/preview.png",
+      "scene": "films/kiberderevnya/seasons/s1/scenes/default.json"
+    },
+    {
+      "id": "films/slovo-patsana/s1",
+      "type": "film",
+      "subtype": "series_season",
+      "title": "Слово пацана",
+      "subtitle": "Сезон 1",
+      "path": "films/slovo-patsana/seasons/s1",
+      "preview": "films/slovo-patsana/seasons/s1/images/preview.png",
+      "scene": "films/slovo-patsana/seasons/s1/scenes/default.json"
+    },
+    {
+      "id": "films/slovo-patsana/s2",
+      "type": "film",
+      "subtype": "series_season",
+      "title": "Слово пацана",
+      "subtitle": "Сезон 2",
+      "path": "films/slovo-patsana/seasons/s2",
+      "preview": "films/slovo-patsana/seasons/s2/images/preview.png",
+      "scene": "films/slovo-patsana/seasons/s2/scenes/default.json"
+    }
+  ]
+}

@@ -1,0 +1,1033 @@
+import './style.css'
+import {
+  AmbientLight,
+  BufferAttribute,
+  BufferGeometry,
+  Color,
+  DirectionalLight,
+  GreaterDepth,
+  Group,
+  HemisphereLight,
+  LessEqualDepth,
+  MathUtils,
+  Mesh,
+  Object3D,
+  PerspectiveCamera,
+  Points,
+  Scene,
+  Texture,
+  WebGLRenderer,
+} from 'three'
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js'
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { FIT_TARGET_SIZE, prepareScene, samplePointCloud, type PreparedScene } from './lib/sampling'
+import { exportJson, exportNpy, exportPly, type PointCloud } from './lib/export'
+import {
+  createPointsMaterial,
+  setBackfaceCull,
+  setPointBrightness,
+  setPointOpacity,
+  setPointShape,
+  type PointShape,
+} from './shaders/points'
+import {
+  createStreakGeometry,
+  createStreakMaterial,
+  createStreakMesh,
+  setStreakBackfaceCull,
+  setStreakBrightness,
+  setStreakOpacity,
+  setStreakResolution,
+  setStreakThreshold,
+  setStreakWidth,
+} from './shaders/streaks'
+import { applyTexturesToObject, loadTextureFiles } from './lib/textures'
+import { waitForObjectTextures } from './lib/waitTextures'
+import { buildDepthProxy, disposeDepthProxy } from './lib/depthProxy'
+import { buildMeshPreview, disposeMeshPreview } from './lib/meshPreview'
+import {
+  DEFAULT_SCENE_PARAMS,
+  downloadSceneJson,
+  fetchScene,
+  resolveSceneUrl,
+  type SceneFile,
+  type SceneParams,
+  type UpAxis,
+} from './lib/scene'
+
+export type { UpAxis }
+
+type State = {
+  count: number
+  jitter: number
+  seed: number
+  shape: PointShape
+  sizeX: number
+  sizeY: number
+  brightness: number
+  streaks: boolean
+  streakThreshold: number
+  streakOpacity: number
+  streakWidth: number
+  upAxis: UpAxis
+  backfaceCull: boolean
+  /** Opacity of points hidden behind the mesh. 0 = fully occluded, 1 = show through. */
+  occludedOpacity: number
+  /** Show original textured mesh; hide points. */
+  debugMesh: boolean
+  prepared: PreparedScene | null
+  cloud: PointCloud | null
+  sourceName: string
+  loadedRoot: Object3D | null
+  textures: Texture[]
+  textureNames: string[]
+}
+
+const state: State = {
+  count: 50000,
+  jitter: 0.02,
+  seed: 1,
+  shape: 'circle',
+  sizeX: 4,
+  sizeY: 4,
+  brightness: 1.5,
+  streaks: true,
+  streakThreshold: 0.6,
+  streakOpacity: 0.1,
+  streakWidth: 2,
+  // FBXLoader usually already converts file up-axis → Three Y-up.
+  // Extra Z-up correction double-rotates many files; keep Y as default.
+  upAxis: 'y',
+  backfaceCull: true,
+  occludedOpacity: 0.3,
+  debugMesh: false,
+  prepared: null,
+  cloud: null,
+  sourceName: '',
+  loadedRoot: null,
+  textures: [],
+  textureNames: [],
+}
+
+const viewport = document.querySelector<HTMLElement>('#viewport')!
+const dropzone = document.querySelector<HTMLLabelElement>('#dropzone')!
+const fileInput = document.querySelector<HTMLInputElement>('#file-input')!
+const textureDropzone = document.querySelector<HTMLLabelElement>('#texture-dropzone')!
+const textureInput = document.querySelector<HTMLInputElement>('#texture-input')!
+const textureHint = document.querySelector<HTMLElement>('#texture-hint')!
+const metaEl = document.querySelector<HTMLElement>('#meta')!
+const regenerateBtn = document.querySelector<HTMLButtonElement>('#regenerate')!
+const exportPlyBtn = document.querySelector<HTMLButtonElement>('#export-ply')!
+const exportJsonBtn = document.querySelector<HTMLButtonElement>('#export-json')!
+const exportNpyBtn = document.querySelector<HTMLButtonElement>('#export-npy')!
+const exportSceneBtn = document.querySelector<HTMLButtonElement>('#export-scene')!
+
+const countInput = document.querySelector<HTMLInputElement>('#count')!
+const jitterInput = document.querySelector<HTMLInputElement>('#jitter')!
+const seedInput = document.querySelector<HTMLInputElement>('#seed')!
+const sizeXInput = document.querySelector<HTMLInputElement>('#size-x')!
+const sizeYInput = document.querySelector<HTMLInputElement>('#size-y')!
+const jitterValue = document.querySelector<HTMLInputElement>('#jitter-value')!
+const seedValue = document.querySelector<HTMLInputElement>('#seed-value')!
+const sizeXValue = document.querySelector<HTMLInputElement>('#size-x-value')!
+const sizeYValue = document.querySelector<HTMLInputElement>('#size-y-value')!
+const brightnessInput = document.querySelector<HTMLInputElement>('#brightness')!
+const brightnessValue = document.querySelector<HTMLInputElement>('#brightness-value')!
+const streaksGroup = document.querySelector<HTMLElement>('#streaks')!
+const streakThresholdInput = document.querySelector<HTMLInputElement>('#streak-threshold')!
+const streakThresholdValue = document.querySelector<HTMLInputElement>('#streak-threshold-value')!
+const streakOpacityInput = document.querySelector<HTMLInputElement>('#streak-opacity')!
+const streakOpacityValue = document.querySelector<HTMLInputElement>('#streak-opacity-value')!
+const streakWidthInput = document.querySelector<HTMLInputElement>('#streak-width')!
+const streakWidthValue = document.querySelector<HTMLInputElement>('#streak-width-value')!
+const shapeGroup = document.querySelector<HTMLElement>('#shape')!
+const upAxisGroup = document.querySelector<HTMLElement>('#up-axis')!
+const backfaceCullGroup = document.querySelector<HTMLElement>('#backface-cull')!
+const debugMeshGroup = document.querySelector<HTMLElement>('#debug-mesh')!
+const occludedOpacityInput = document.querySelector<HTMLInputElement>('#occluded-opacity')!
+const occludedOpacityValue = document.querySelector<HTMLInputElement>('#occluded-opacity-value')!
+
+const scene = new Scene()
+scene.background = new Color('#0c0e11')
+
+const camera = new PerspectiveCamera(50, 1, 0.01, 100)
+camera.position.set(2.4, 1.6, 2.8)
+
+const renderer = new WebGLRenderer({ antialias: true, alpha: false })
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+viewport.appendChild(renderer.domElement)
+
+const controls = new OrbitControls(camera, renderer.domElement)
+controls.enableDamping = true
+controls.target.set(0, 0, 0)
+
+scene.add(new AmbientLight(0xffffff, 0.45))
+scene.add(new HemisphereLight(0xddeeff, 0x1a1510, 0.55))
+const key = new DirectionalLight(0xffe2c4, 0.95)
+key.position.set(3, 5, 2)
+scene.add(key)
+
+const pointsMaterialFront = createPointsMaterial()
+pointsMaterialFront.depthFunc = LessEqualDepth
+
+const pointsMaterialBack = createPointsMaterial()
+pointsMaterialBack.depthFunc = GreaterDepth
+
+const streakMaterialFront = createStreakMaterial()
+streakMaterialFront.depthFunc = LessEqualDepth
+
+const streakMaterialBack = createStreakMaterial()
+streakMaterialBack.depthFunc = GreaterDepth
+
+let pointsFront: Points | null = null
+let pointsBack: Points | null = null
+let streaksFront: Mesh | null = null
+let streaksBack: Mesh | null = null
+let sharedPointsGeometry: BufferGeometry | null = null
+let streakGeometry: BufferGeometry | null = null
+let depthProxy: Group | null = null
+let meshPreview: Group | null = null
+
+const fbxLoader = new FBXLoader()
+const gltfLoader = new GLTFLoader()
+
+function isMeshFile(name: string): boolean {
+  return /\.(fbx|glb|gltf)$/i.test(name)
+}
+
+function meshBaseName(name: string): string {
+  return name.replace(/\.(fbx|glb|gltf)$/i, '') || 'points'
+}
+
+async function parseMeshBuffer(buffer: ArrayBuffer, name: string): Promise<Object3D> {
+  const lower = name.toLowerCase()
+
+  if (lower.endsWith('.fbx')) {
+    return fbxLoader.parse(buffer, '')
+  }
+
+  if (lower.endsWith('.glb') || lower.endsWith('.gltf')) {
+    // GLTFLoader.parseAsync returns { scene, scenes, animations, ... }
+    const gltf = await gltfLoader.parseAsync(buffer, '')
+    return gltf.scene
+  }
+
+  throw new Error(`Unsupported format: ${name}`)
+}
+
+async function parseMeshFile(file: File): Promise<Object3D> {
+  return parseMeshBuffer(await file.arrayBuffer(), file.name)
+}
+
+function syncStreakResolution(): void {
+  const w = renderer.domElement.width
+  const h = renderer.domElement.height
+  setStreakResolution(streakMaterialFront, w, h)
+  setStreakResolution(streakMaterialBack, w, h)
+}
+
+function resize(): void {
+  const { clientWidth: w, clientHeight: h } = viewport
+  camera.aspect = w / Math.max(h, 1)
+  camera.updateProjectionMatrix()
+  renderer.setSize(w, h, false)
+  syncStreakResolution()
+}
+
+function setExportEnabled(on: boolean): void {
+  regenerateBtn.disabled = !on
+  exportPlyBtn.disabled = !on
+  exportJsonBtn.disabled = !on
+  exportNpyBtn.disabled = !on
+  exportSceneBtn.disabled = !on
+}
+
+function applySceneParams(params: SceneParams): void {
+  const p = { ...DEFAULT_SCENE_PARAMS, ...params }
+  state.count = p.count
+  state.jitter = p.jitter
+  state.seed = p.seed
+  state.shape = p.shape
+  state.sizeX = p.sizeX
+  state.sizeY = p.sizeY
+  state.brightness = p.brightness
+  state.streaks = p.streaks
+  state.streakThreshold = p.streakThreshold
+  state.streakOpacity = p.streakOpacity
+  state.streakWidth = p.streakWidth
+  state.upAxis = p.upAxis
+  state.backfaceCull = p.backfaceCull
+  state.occludedOpacity = p.occludedOpacity
+  state.debugMesh = p.debugMesh
+}
+
+function syncControlsFromState(): void {
+  countInput.value = String(state.count)
+  jitterInput.value = String(state.jitter)
+  jitterValue.value = state.jitter.toFixed(3)
+  seedInput.value = String(state.seed)
+  seedValue.value = String(state.seed)
+  sizeXInput.value = String(state.sizeX)
+  sizeXValue.value = String(state.sizeX)
+  sizeYInput.value = String(state.sizeY)
+  sizeYValue.value = String(state.sizeY)
+  brightnessInput.value = String(state.brightness)
+  brightnessValue.value = state.brightness.toFixed(2)
+  streakThresholdInput.value = String(state.streakThreshold)
+  streakThresholdValue.value = state.streakThreshold.toFixed(2)
+  streakOpacityInput.value = String(state.streakOpacity)
+  streakOpacityValue.value = state.streakOpacity.toFixed(2)
+  streakWidthInput.value = String(state.streakWidth)
+  streakWidthValue.value = String(state.streakWidth)
+  occludedOpacityInput.value = String(state.occludedOpacity)
+  occludedOpacityValue.value = state.occludedOpacity.toFixed(2)
+  syncShapeButtons()
+  syncUpAxisButtons()
+  syncBackfaceCullButtons()
+  syncDebugMeshButtons()
+  syncStreaksButtons()
+}
+
+function buildSceneFile(title?: string): SceneFile {
+  return {
+    version: 1,
+    title: title || state.sourceName || 'Untitled scene',
+    model: state.sourceName.startsWith('/')
+      ? state.sourceName
+      : state.sourceName,
+    params: {
+      count: state.count,
+      jitter: state.jitter,
+      seed: state.seed,
+      shape: state.shape,
+      sizeX: state.sizeX,
+      sizeY: state.sizeY,
+      brightness: state.brightness,
+      streaks: state.streaks,
+      streakThreshold: state.streakThreshold,
+      streakOpacity: state.streakOpacity,
+      streakWidth: state.streakWidth,
+      upAxis: state.upAxis,
+      backfaceCull: state.backfaceCull,
+      occludedOpacity: state.occludedOpacity,
+      debugMesh: state.debugMesh,
+    },
+    camera: {
+      position: [camera.position.x, camera.position.y, camera.position.z],
+      target: [controls.target.x, controls.target.y, controls.target.z],
+    },
+  }
+}
+
+let activeSceneModelUrl = ''
+
+async function loadSceneFromUrl(sceneUrl: string): Promise<void> {
+  metaEl.textContent = `Загрузка сцены…`
+  try {
+    const absoluteScene = sceneUrl.startsWith('http')
+      ? sceneUrl
+      : sceneUrl.startsWith('/')
+        ? sceneUrl
+        : `/${sceneUrl}`
+    const sceneFile = await fetchScene(absoluteScene)
+    applySceneParams(sceneFile.params)
+    syncControlsFromState()
+    applyDisplayUniforms()
+
+    const modelUrl = resolveSceneUrl(absoluteScene, sceneFile.model)
+    activeSceneModelUrl = modelUrl
+    await loadMeshFromUrl(modelUrl, sceneFile.title || modelUrl.split('/').pop())
+
+    if (sceneFile.camera) {
+      const [px, py, pz] = sceneFile.camera.position
+      const [tx, ty, tz] = sceneFile.camera.target
+      camera.position.set(px, py, pz)
+      controls.target.set(tx, ty, tz)
+      controls.update()
+    }
+    updateMeta(sceneFile.title ? `scene: ${sceneFile.title}` : '')
+  } catch (err) {
+    console.error(err)
+    metaEl.textContent = `Ошибка сцены: ${err instanceof Error ? err.message : String(err)}`
+  }
+}
+
+function updateMeta(extra = ''): void {
+  if (!state.prepared) {
+    metaEl.textContent = 'Файл не загружен'
+    return
+  }
+  const texLine = state.textureNames.length
+    ? `textures: ${state.textureNames.join(', ')}`
+    : 'textures: none (upload below mesh, or use embedded)'
+  const lines = [
+    `file: ${state.sourceName}`,
+    `up axis: ${state.upAxis}-up${state.upAxis === 'z' ? ' → convert to Y' : ''}`,
+    `triangles: ${state.prepared.triangles.length}`,
+    `fit: longest → ${FIT_TARGET_SIZE} (scale ${state.prepared.fitScale.toFixed(4)})`,
+    `points: ${state.cloud?.count ?? 0}`,
+    `seed: ${state.seed}  jitter: ${state.jitter.toFixed(3)}`,
+    `brightness: ${state.brightness.toFixed(2)}`,
+    `occluded opacity: ${state.occludedOpacity.toFixed(2)}`,
+    `streaks: ${state.streaks ? `on (thr ${state.streakThreshold.toFixed(2)})` : 'off'}`,
+    `debug mesh: ${state.debugMesh ? 'on (points hidden)' : 'off'}`,
+    texLine,
+  ]
+  if (extra) lines.push(extra)
+  metaEl.textContent = lines.join('\n')
+}
+
+function syncShapeButtons(): void {
+  shapeGroup.querySelectorAll('button').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.getAttribute('data-shape') === state.shape)
+  })
+}
+
+function syncUpAxisButtons(): void {
+  upAxisGroup.querySelectorAll('button').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.getAttribute('data-up') === state.upAxis)
+  })
+}
+
+function syncBackfaceCullButtons(): void {
+  const key = state.backfaceCull ? 'on' : 'off'
+  backfaceCullGroup.querySelectorAll('button').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.getAttribute('data-cull') === key)
+  })
+}
+
+function syncDebugMeshButtons(): void {
+  const key = state.debugMesh ? 'on' : 'off'
+  debugMeshGroup.querySelectorAll('button').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.getAttribute('data-debug') === key)
+  })
+}
+
+function syncStreaksButtons(): void {
+  const key = state.streaks ? 'on' : 'off'
+  streaksGroup.querySelectorAll('button').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.getAttribute('data-streaks') === key)
+  })
+}
+
+function refreshSceneOverlays(): void {
+  disposeDepthProxy(depthProxy)
+  depthProxy = null
+  disposeMeshPreview(meshPreview)
+  meshPreview = null
+
+  if (!state.loadedRoot || !state.prepared) {
+    syncPointsVisibility()
+    return
+  }
+
+  if (state.debugMesh) {
+    meshPreview = buildMeshPreview(
+      state.loadedRoot,
+      state.prepared.fitScale,
+      state.prepared.fitCenter,
+    )
+    scene.add(meshPreview)
+  } else if (state.occludedOpacity < 1) {
+    // Depth mask needed whenever occluded points are not fully visible.
+    depthProxy = buildDepthProxy(
+      state.loadedRoot,
+      state.prepared.fitScale,
+      state.prepared.fitCenter,
+    )
+    scene.add(depthProxy)
+  }
+
+  syncPointsVisibility()
+}
+
+function syncPointsVisibility(): void {
+  const showPoints = !state.debugMesh
+  const showStreaks = showPoints && state.streaks
+  const soft = state.occludedOpacity > 0 && state.occludedOpacity < 1
+  const depthOn = state.occludedOpacity < 1
+
+  if (pointsFront) {
+    pointsFront.visible = showPoints
+    pointsMaterialFront.depthTest = depthOn
+    pointsMaterialFront.depthFunc = LessEqualDepth
+  }
+  if (pointsBack) {
+    // Soft pass only when partially showing points behind the mesh.
+    pointsBack.visible = showPoints && soft
+  }
+  if (streaksFront) {
+    streaksFront.visible = showStreaks
+    streakMaterialFront.depthTest = depthOn
+    streakMaterialFront.depthFunc = LessEqualDepth
+  }
+  if (streaksBack) {
+    streaksBack.visible = showStreaks && soft
+  }
+}
+
+function syncOccludedPointsVisibility(): void {
+  syncPointsVisibility()
+}
+
+function applyDisplayUniforms(): void {
+  for (const mat of [pointsMaterialFront, pointsMaterialBack]) {
+    mat.uniforms.uSizeX.value = state.sizeX
+    mat.uniforms.uSizeY.value = state.sizeY
+    setPointShape(mat, state.shape)
+    setBackfaceCull(mat, state.backfaceCull)
+    setPointBrightness(mat, state.brightness)
+  }
+  setPointOpacity(pointsMaterialFront, 1)
+  setPointOpacity(pointsMaterialBack, state.occludedOpacity)
+
+  for (const mat of [streakMaterialFront, streakMaterialBack]) {
+    setStreakBrightness(mat, state.brightness)
+    setStreakThreshold(mat, state.streakThreshold)
+    setStreakWidth(mat, state.streakWidth)
+    setStreakBackfaceCull(mat, state.backfaceCull)
+  }
+  setStreakOpacity(streakMaterialFront, state.streakOpacity)
+  setStreakOpacity(
+    streakMaterialBack,
+    state.streakOpacity * state.occludedOpacity,
+  )
+  syncStreakResolution()
+  syncOccludedPointsVisibility()
+}
+
+function applyAxisToRoot(root: Object3D): void {
+  root.rotation.set(0, 0, 0)
+  if (state.upAxis === 'z') {
+    // Z-up (Blender/Max/Maya FBX) → Three.js Y-up
+    root.rotation.x = -MathUtils.DEG2RAD * 90
+  }
+  root.updateMatrixWorld(true)
+}
+
+function reprocessScene(): void {
+  if (!state.loadedRoot) return
+  applyAxisToRoot(state.loadedRoot)
+  if (state.textures.length) {
+    applyTexturesToObject(state.loadedRoot, state.textures)
+  }
+  state.prepared = prepareScene(state.loadedRoot, state.sourceName)
+  rebuildPoints()
+  refreshSceneOverlays()
+}
+
+function clearPoints(): void {
+  if (pointsFront) {
+    scene.remove(pointsFront)
+    pointsFront = null
+  }
+  if (pointsBack) {
+    scene.remove(pointsBack)
+    pointsBack = null
+  }
+  if (streaksFront) {
+    scene.remove(streaksFront)
+    streaksFront = null
+  }
+  if (streaksBack) {
+    scene.remove(streaksBack)
+    streaksBack = null
+  }
+  if (sharedPointsGeometry) {
+    sharedPointsGeometry.dispose()
+    sharedPointsGeometry = null
+  }
+  if (streakGeometry) {
+    streakGeometry.dispose()
+    streakGeometry = null
+  }
+}
+
+function rebuildPoints(): void {
+  if (!state.prepared) return
+  const t0 = performance.now()
+  state.cloud = samplePointCloud(state.prepared, state.count, state.seed, state.jitter)
+  const ms = performance.now() - t0
+
+  clearPoints()
+
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new BufferAttribute(state.cloud.positions, 3))
+  geometry.setAttribute('color', new BufferAttribute(state.cloud.colors, 3))
+  // Custom name — avoids Three.js reserved `normal` binding quirks on Points
+  geometry.setAttribute('aNormal', new BufferAttribute(state.cloud.normals, 3))
+  sharedPointsGeometry = geometry
+
+  pointsFront = new Points(geometry, pointsMaterialFront)
+  pointsFront.renderOrder = 1
+  scene.add(pointsFront)
+
+  // Second pass: points behind the mesh depth, with soft opacity.
+  pointsBack = new Points(geometry, pointsMaterialBack)
+  pointsBack.renderOrder = 2
+  scene.add(pointsBack)
+
+  // Screen-space quads anchored to the same (jittered) positions as points.
+  streakGeometry = createStreakGeometry(
+    state.cloud.positions,
+    state.cloud.colors,
+    state.cloud.normals,
+    state.cloud.count,
+  )
+  streaksFront = createStreakMesh(streakGeometry, streakMaterialFront)
+  streaksFront.renderOrder = 3
+  scene.add(streaksFront)
+
+  streaksBack = createStreakMesh(streakGeometry, streakMaterialBack)
+  streaksBack.renderOrder = 4
+  scene.add(streaksBack)
+
+  applyDisplayUniforms()
+  syncPointsVisibility()
+  updateMeta(`build: ${ms.toFixed(1)} ms`)
+}
+
+function disposeTextures(textures: Texture[]): void {
+  for (const tex of textures) {
+    const url = tex.userData.objectUrl as string | undefined
+    if (url) URL.revokeObjectURL(url)
+    tex.dispose()
+  }
+}
+
+async function loadMeshObject(object: Object3D, sourceName: string): Promise<void> {
+  state.sourceName = sourceName
+  state.loadedRoot = object
+
+  // Embedded maps decode asynchronously — first sample used to race and look gray.
+  metaEl.textContent = 'Жду текстуры…'
+  const readyMaps = await waitForObjectTextures(object)
+  textureHint.textContent = state.textureNames.length
+    ? state.textureNames.join(', ')
+    : readyMaps
+      ? `embedded maps ready: ${readyMaps}`
+      : 'png / jpg / webp — можно несколько (или встроенные в модель)'
+
+  reprocessScene()
+  setExportEnabled(true)
+  controls.target.set(0, 0, 0)
+  camera.position.set(2.4, 1.6, 2.8)
+  controls.update()
+}
+
+async function loadMesh(file: File): Promise<void> {
+  metaEl.textContent = `Загрузка ${file.name}…`
+  setExportEnabled(false)
+
+  try {
+    const object = await parseMeshFile(file)
+    await loadMeshObject(object, file.name)
+  } catch (err) {
+    console.error(err)
+    metaEl.textContent = `Ошибка загрузки: ${err instanceof Error ? err.message : String(err)}`
+    setExportEnabled(false)
+  }
+}
+
+async function loadMeshFromUrl(url: string, displayName?: string): Promise<void> {
+  const name =
+    displayName ||
+    decodeURIComponent(url.split('?')[0]?.split('/').pop() || 'model.glb')
+  metaEl.textContent = `Загрузка ${name}…`
+  setExportEnabled(false)
+
+  try {
+    const res = await fetch(url)
+    if (!res.ok) throw new Error(`${res.status} ${res.statusText} — ${url}`)
+    const buffer = await res.arrayBuffer()
+    const object = await parseMeshBuffer(buffer, name)
+    await loadMeshObject(object, name)
+  } catch (err) {
+    console.error(err)
+    metaEl.textContent = `Ошибка загрузки: ${err instanceof Error ? err.message : String(err)}`
+    setExportEnabled(false)
+  }
+}
+
+type InboxLatest = {
+  file: string
+  name?: string
+  ts: number
+}
+
+let lastInboxTs = 0
+
+async function tryLoadInboxLatest(force = false): Promise<void> {
+  try {
+    const res = await fetch(`/inbox/latest.json?t=${Date.now()}`, { cache: 'no-store' })
+    if (!res.ok) return
+    const data = (await res.json()) as InboxLatest
+    if (!data?.file || typeof data.ts !== 'number') return
+    if (!force && data.ts === lastInboxTs) return
+    lastInboxTs = data.ts
+    const name = data.name || data.file
+    await loadMeshFromUrl(`/inbox/${encodeURIComponent(data.file)}?t=${data.ts}`, name)
+  } catch {
+    // Inbox empty / server not serving — ignore while polling.
+  }
+}
+
+function startInboxWatcher(loadInitial: boolean): void {
+  if (loadInitial) void tryLoadInboxLatest(true)
+  window.setInterval(() => {
+    void tryLoadInboxLatest(false)
+  }, 1500)
+}
+
+async function loadTextures(files: File[]): Promise<void> {
+  if (!files.length) return
+  textureHint.textContent = 'Загрузка текстур…'
+  const textures = await loadTextureFiles(files)
+  if (!textures.length) {
+    textureHint.textContent = 'Не удалось прочитать изображения'
+    return
+  }
+
+  disposeTextures(state.textures)
+  state.textures = textures
+  state.textureNames = textures.map((t) => String(t.userData.sourceName ?? 'texture'))
+  textureHint.textContent = state.textureNames.join(', ')
+
+  if (state.loadedRoot) {
+    reprocessScene()
+  } else {
+    updateMeta()
+  }
+}
+
+function bindDropzone(
+  zone: HTMLElement,
+  input: HTMLInputElement,
+  onFiles: (files: File[]) => void,
+): void {
+  zone.addEventListener('dragover', (e) => {
+    e.preventDefault()
+    zone.classList.add('is-dragover')
+  })
+  zone.addEventListener('dragleave', () => zone.classList.remove('is-dragover'))
+  zone.addEventListener('drop', (e) => {
+    e.preventDefault()
+    zone.classList.remove('is-dragover')
+    const list = e.dataTransfer?.files
+    if (list?.length) onFiles(Array.from(list))
+  })
+  input.addEventListener('change', () => {
+    const list = input.files
+    if (list?.length) onFiles(Array.from(list))
+  })
+}
+
+function bindUi(): void {
+  let rebuildTimer: number | null = null
+  const scheduleRebuild = () => {
+    if (!state.prepared) return
+    if (rebuildTimer !== null) window.clearTimeout(rebuildTimer)
+    rebuildTimer = window.setTimeout(() => {
+      rebuildTimer = null
+      rebuildPoints()
+    }, 120)
+  }
+
+  const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n))
+
+  const commitCount = () => {
+    const raw = Number(countInput.value)
+    if (!Number.isFinite(raw)) {
+      countInput.value = String(state.count)
+      return
+    }
+    const n = Math.round(clamp(raw, 1, 2_000_000))
+    state.count = n
+    countInput.value = String(n)
+    if (state.prepared) rebuildPoints()
+    else updateMeta()
+  }
+
+  countInput.addEventListener('change', commitCount)
+  countInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      countInput.blur()
+    }
+  })
+
+  /** Slider + editable number. Slider may debounce rebuild; number commits on change/Enter. */
+  const bindSliderWithNumber = (opts: {
+    slider: HTMLInputElement
+    number: HTMLInputElement
+    format: (n: number) => string
+    parse: (raw: number) => number
+    get: () => number
+    onChange: (n: number) => void
+    rebuild: boolean
+  }) => {
+    const sliderMin = Number(opts.slider.min)
+    const sliderMax = Number(opts.slider.max)
+    const numberMin = Number(opts.number.min)
+    const numberMax = Number(opts.number.max)
+
+    const applyValue = (n: number, fromSlider: boolean) => {
+      const next = opts.parse(n)
+      opts.onChange(next)
+      opts.number.value = opts.format(next)
+      opts.slider.value = String(clamp(next, sliderMin, sliderMax))
+      if (opts.rebuild) {
+        if (fromSlider) scheduleRebuild()
+        else if (state.prepared) rebuildPoints()
+        else updateMeta()
+      } else {
+        applyDisplayUniforms()
+        updateMeta()
+      }
+    }
+
+    opts.slider.addEventListener('input', () => {
+      applyValue(Number(opts.slider.value), true)
+    })
+
+    const commitNumber = () => {
+      const raw = Number(opts.number.value)
+      if (!Number.isFinite(raw)) {
+        opts.number.value = opts.format(opts.get())
+        return
+      }
+      applyValue(clamp(raw, numberMin, numberMax), false)
+    }
+
+    opts.number.addEventListener('change', commitNumber)
+    opts.number.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault()
+        opts.number.blur()
+      }
+    })
+  }
+
+  bindSliderWithNumber({
+    slider: jitterInput,
+    number: jitterValue,
+    format: (n) => n.toFixed(3),
+    parse: (n) => n,
+    get: () => state.jitter,
+    onChange: (n) => { state.jitter = n },
+    rebuild: true,
+  })
+  bindSliderWithNumber({
+    slider: seedInput,
+    number: seedValue,
+    format: (n) => String(Math.round(n)),
+    parse: (n) => Math.round(n),
+    get: () => state.seed,
+    onChange: (n) => { state.seed = n },
+    rebuild: true,
+  })
+  bindSliderWithNumber({
+    slider: sizeXInput,
+    number: sizeXValue,
+    format: (n) => (Number.isInteger(n) ? String(n) : n.toFixed(1)),
+    parse: (n) => n,
+    get: () => state.sizeX,
+    onChange: (n) => { state.sizeX = n },
+    rebuild: false,
+  })
+  bindSliderWithNumber({
+    slider: sizeYInput,
+    number: sizeYValue,
+    format: (n) => (Number.isInteger(n) ? String(n) : n.toFixed(1)),
+    parse: (n) => n,
+    get: () => state.sizeY,
+    onChange: (n) => { state.sizeY = n },
+    rebuild: false,
+  })
+  bindSliderWithNumber({
+    slider: brightnessInput,
+    number: brightnessValue,
+    format: (n) => n.toFixed(2),
+    parse: (n) => n,
+    get: () => state.brightness,
+    onChange: (n) => { state.brightness = n },
+    rebuild: false,
+  })
+
+  streaksGroup.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest('button')
+    if (!btn) return
+    const mode = btn.getAttribute('data-streaks')
+    if (mode !== 'on' && mode !== 'off') return
+    state.streaks = mode === 'on'
+    syncStreaksButtons()
+    syncPointsVisibility()
+    updateMeta()
+  })
+  syncStreaksButtons()
+
+  bindSliderWithNumber({
+    slider: streakThresholdInput,
+    number: streakThresholdValue,
+    format: (n) => n.toFixed(2),
+    parse: (n) => n,
+    get: () => state.streakThreshold,
+    onChange: (n) => {
+      state.streakThreshold = n
+      updateMeta()
+    },
+    rebuild: false,
+  })
+  bindSliderWithNumber({
+    slider: streakOpacityInput,
+    number: streakOpacityValue,
+    format: (n) => n.toFixed(2),
+    parse: (n) => n,
+    get: () => state.streakOpacity,
+    onChange: (n) => { state.streakOpacity = n },
+    rebuild: false,
+  })
+  bindSliderWithNumber({
+    slider: streakWidthInput,
+    number: streakWidthValue,
+    format: (n) => (Number.isInteger(n) ? String(n) : n.toFixed(2)),
+    parse: (n) => n,
+    get: () => state.streakWidth,
+    onChange: (n) => { state.streakWidth = n },
+    rebuild: false,
+  })
+
+  shapeGroup.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest('button')
+    if (!btn) return
+    const shape = btn.getAttribute('data-shape') as PointShape | null
+    if (!shape) return
+    state.shape = shape
+    syncShapeButtons()
+    applyDisplayUniforms()
+  })
+  syncShapeButtons()
+
+  backfaceCullGroup.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest('button')
+    if (!btn) return
+    const cull = btn.getAttribute('data-cull')
+    if (cull !== 'on' && cull !== 'off') return
+    state.backfaceCull = cull === 'on'
+    syncBackfaceCullButtons()
+    applyDisplayUniforms()
+  })
+  syncBackfaceCullButtons()
+
+  debugMeshGroup.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest('button')
+    if (!btn) return
+    const mode = btn.getAttribute('data-debug')
+    if (mode !== 'on' && mode !== 'off') return
+    state.debugMesh = mode === 'on'
+    syncDebugMeshButtons()
+    refreshSceneOverlays()
+    updateMeta()
+  })
+  syncDebugMeshButtons()
+
+  bindSliderWithNumber({
+    slider: occludedOpacityInput,
+    number: occludedOpacityValue,
+    format: (n) => n.toFixed(2),
+    parse: (n) => n,
+    get: () => state.occludedOpacity,
+    onChange: (n) => {
+      state.occludedOpacity = n
+      setPointOpacity(pointsMaterialBack, n)
+      syncOccludedPointsVisibility()
+      refreshSceneOverlays()
+      updateMeta()
+    },
+    rebuild: false,
+  })
+
+  upAxisGroup.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest('button')
+    if (!btn) return
+    const up = btn.getAttribute('data-up') as UpAxis | null
+    if (!up || up === state.upAxis) return
+    state.upAxis = up
+    syncUpAxisButtons()
+    if (state.loadedRoot) reprocessScene()
+    else updateMeta()
+  })
+  syncUpAxisButtons()
+
+  regenerateBtn.addEventListener('click', () => rebuildPoints())
+
+  exportPlyBtn.addEventListener('click', () => {
+    if (!state.cloud) return
+    exportPly(state.cloud, `${baseName(state.sourceName)}.ply`)
+  })
+  exportJsonBtn.addEventListener('click', () => {
+    if (!state.cloud) return
+    exportJson(state.cloud, `${baseName(state.sourceName)}.json`)
+  })
+  exportNpyBtn.addEventListener('click', () => {
+    if (!state.cloud) return
+    exportNpy(state.cloud, `${baseName(state.sourceName)}.npy`)
+  })
+  exportSceneBtn.addEventListener('click', () => {
+    if (!state.cloud) return
+    const scene = buildSceneFile()
+    // Prefer library model URL when opened via ?scene=
+    if (activeSceneModelUrl) scene.model = activeSceneModelUrl
+    downloadSceneJson(scene, `${baseName(state.sourceName) || 'scene'}.scene.json`)
+  })
+
+  bindDropzone(dropzone, fileInput, (files) => {
+    const mesh = files.find((f) => isMeshFile(f.name))
+    const images = files.filter((f) => !isMeshFile(f.name))
+    if (mesh) void loadMesh(mesh)
+    if (images.length) void loadTextures(images)
+  })
+
+  bindDropzone(textureDropzone, textureInput, (files) => {
+    void loadTextures(files)
+  })
+}
+
+function baseName(name: string): string {
+  return meshBaseName(name)
+}
+
+const frame = (): void => {
+  controls.update()
+  renderer.render(scene, camera)
+  requestAnimationFrame(frame)
+}
+
+window.addEventListener('resize', resize)
+resize()
+bindUi()
+setExportEnabled(false)
+updateMeta()
+
+const bootParams = new URLSearchParams(window.location.search)
+const sceneParam = bootParams.get('scene')
+const meshParam = bootParams.get('mesh')
+const meshTs = Number(bootParams.get('t') || 0)
+if (Number.isFinite(meshTs) && meshTs > 0) lastInboxTs = meshTs
+
+if (sceneParam) {
+  void loadSceneFromUrl(sceneParam)
+} else if (meshParam) {
+  const absolute = meshParam.startsWith('http')
+    ? meshParam
+    : meshParam.startsWith('/')
+      ? meshParam
+      : `/${meshParam}`
+  void loadMeshFromUrl(absolute)
+}
+
+// Keep watching inbox so `npm run push` refreshes an already-open tab.
+startInboxWatcher(!sceneParam && !meshParam)
+
+requestAnimationFrame(frame)
