@@ -1,28 +1,111 @@
-# Mesh → Points / Media Library — бриф для агента
+# Бриф для чата: Mesh → Points + Media Library
 
-Сайт: каталог `/` + инструмент `/mesh/`.
+Этот чат — **только** вьюер и каталог сцен.  
+Генерация сцен из названия фильма (`/LumWorld`, `prompt-scene-tool`, Tripo, правила промптов) — **другой** чат / другой репо. Сюда не тащить.
+
+---
+
+## Репозиторий и прод
+
+| | |
+|---|---|
+| Локально | `~/fbx-points` |
+| GitHub | https://github.com/Valeriy-Omarov/media-library (`main`) |
+| Прод | https://media-library-mesh.netlify.app/ |
+| Mesh | https://media-library-mesh.netlify.app/mesh/ |
+
+```bash
+cd ~/fbx-points
+npm install
+npm run dev          # http://127.0.0.1:5174/
+npm run build
+# деплой (сайт уже linked):
+npx netlify deploy --prod --dir=dist --site media-library-mesh --no-build
+```
+
+Пуш в `main` сам на Netlify **не** обязан быть привязан — часто деплой руками через CLI.
+
+---
+
+## Что это за продукт
+
+1. **Каталог** `/` — карточки из `public/library/index.json`.
+2. **Mesh → Points** `/mesh/` — GLB/FBX → облако точек + линии (streaks), параметры, экспорт.
+
+Пайплайн генерации кладёт готовые `model.glb` + `scenes/default.json` в library. Вьюер их **открывает**, не создаёт с нуля (кроме ручной загрузки файла).
+
+---
 
 ## Library
 
-Айтемы живут в `public/library/`:
-
-- `films/{slug}/seasons/sN/` (или без seasons)
-- `books/{slug}/`
-- `music/{slug}/`
-
-В каждом айтеме: `meta.json`, `prompts/`, `images/`, `models/model.glb`, `scenes/default.json`.  
-Каталог: `public/library/index.json`.
-
-## Открыть сцену
-
+```text
+public/library/
+  index.json
+  films/{slug}/                    # фильм без сезонов
+    meta.json, prompts/, images/, models/model.glb, scenes/default.json
+  films/{slug}/seasons/sN/         # сериал
+  books/{slug}/                    # заготовка
+  music/{slug}/                    # заготовка
 ```
+
+Открыть сцену:
+
+```text
 /mesh/?scene=/library/films/.../scenes/default.json
 ```
 
-## Локальный push в inbox (без library)
+`scenes/default.json`: `model` + опционально `camera` (+ `title`).  
+Display-params (**не** в JSON сцены) — глобальные дефолты вьюера: `DEFAULT_SCENE_PARAMS`.  
+Контракт и задача на правки: **`VIEWER_GLOBAL_DISPLAY.md`** (обязательно прочитать перед работой с scene JSON / params).
+
+Локальный inbox (без library):
 
 ```bash
 npm run push -- /absolute/path/to/model.glb
 ```
 
-Для постоянного хранения клади GLB в `public/library/.../models/`, обнови `scenes/default.json` и `index.json`.
+Inbox **не** должен перебивать `?scene=` / `?mesh=`.
+
+---
+
+## Важные фичи вьюера (уже есть)
+
+- GLB + FBX; формат брать из **пути файла**, не из title сцены.
+- Точки: count, jitter, seed, shape, size X/Y, brightness, soft backface, occluded opacity (depth proxy).
+- Линии (streaks): on/off, threshold, opacity, width; отдельно **Streak Occluded** On/Off.
+- Группы контролов (accordion): геометрия / точки / линии / экспорт.
+- Мобильное меню (drawer) + на десктопе переключатель desktop/mobile preview.
+- Eye-loader по центру при загрузке сцены (indeterminate, без %).
+- Debug: показ исходного меша с текстурой.
+
+Актуальные дефолты отображения — только в коде: `src/lib/scene.ts` → `DEFAULT_SCENE_PARAMS`.  
+Не выдумывать числа из памяти чата — читать файлы. Не читать `params` из scene JSON в library.
+
+---
+
+## Отложено (не делать, пока пользователь явно не попросит)
+
+**Occlusion snap при пролёте камеры** сквозь меш (`Occluded opacity < 1`):  
+идея — fade по расстоянию вдоль луча взгляда до хита / soft depth.  
+Пользователь сказал: «запомни, вернёмся позже».
+
+---
+
+## Границы — не трогать в этом чате
+
+- `~/prompt-scene-tool` и private git `Valeriy-Omarov/prompt-scene-tool`
+- `/LumWorld`, `prompt_rules.md`, JOB пайплайна, Tripo-ключи, GenerateImage
+- Переписывание чужих `prompts/main.md` без задачи на вьюер
+
+Если нужна новая сцена «из фильма» — пользователь идёт в чат с `/LumWorld`, не сюда.
+
+---
+
+## Как работать
+
+1. Читать этот файл + актуальный код (`src/main.ts`, `src/lib/scene.ts`, `mesh/index.html`).
+2. Менять только вьюер/каталог/library-структуру под задачу пользователя.
+3. После правок — локальный `npm run build`; на прод — только если сказал «кати» / «выкати».
+4. Коммиты/пуш — только по явной просьбе.
+
+Язык ответов пользователю: русский.
