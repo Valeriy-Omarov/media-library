@@ -2,6 +2,15 @@
   "version": 1,
   "items": [
     {
+      "id": "films/inception",
+      "type": "film",
+      "subtype": "movie",
+      "title": "Начало",
+      "path": "films/inception",
+      "preview": "films/inception/images/preview.png",
+      "scene": "films/inception/scenes/default.json"
+    },
+    {
       "id": "films/interstellar",
       "type": "film",
       "subtype": "movie",
