@@ -67,6 +67,8 @@ type State = {
   sizeY: number
   brightness: number
   streaks: boolean
+  /** When false, streaks ignore mesh depth / occluded opacity. */
+  streakOccluded: boolean
   streakThreshold: number
   streakOpacity: number
   streakWidth: number
@@ -85,22 +87,23 @@ type State = {
 }
 
 const state: State = {
-  count: 50000,
+  count: 100000,
   jitter: 0.02,
   seed: 1,
   shape: 'circle',
-  sizeX: 4,
-  sizeY: 4,
-  brightness: 1.5,
+  sizeX: 2,
+  sizeY: 2,
+  brightness: 2,
   streaks: true,
+  streakOccluded: true,
   streakThreshold: 0.6,
   streakOpacity: 0.1,
-  streakWidth: 2,
+  streakWidth: 1,
   // FBXLoader usually already converts file up-axis → Three Y-up.
   // Extra Z-up correction double-rotates many files; keep Y as default.
   upAxis: 'y',
   backfaceCull: true,
-  occludedOpacity: 0.3,
+  occludedOpacity: 1,
   debugMesh: false,
   prepared: null,
   cloud: null,
@@ -111,6 +114,8 @@ const state: State = {
 }
 
 const viewport = document.querySelector<HTMLElement>('#viewport')!
+const viewportStage = document.querySelector<HTMLElement>('#viewport-stage') ?? viewport
+const sceneLoaderEl = document.querySelector<HTMLElement>('#scene-loader')!
 const dropzone = document.querySelector<HTMLLabelElement>('#dropzone')!
 const fileInput = document.querySelector<HTMLInputElement>('#file-input')!
 const textureDropzone = document.querySelector<HTMLLabelElement>('#texture-dropzone')!
@@ -135,6 +140,7 @@ const sizeYValue = document.querySelector<HTMLInputElement>('#size-y-value')!
 const brightnessInput = document.querySelector<HTMLInputElement>('#brightness')!
 const brightnessValue = document.querySelector<HTMLInputElement>('#brightness-value')!
 const streaksGroup = document.querySelector<HTMLElement>('#streaks')!
+const streakOccludedGroup = document.querySelector<HTMLElement>('#streak-occluded')!
 const streakThresholdInput = document.querySelector<HTMLInputElement>('#streak-threshold')!
 const streakThresholdValue = document.querySelector<HTMLInputElement>('#streak-threshold-value')!
 const streakOpacityInput = document.querySelector<HTMLInputElement>('#streak-opacity')!
@@ -156,7 +162,7 @@ camera.position.set(2.4, 1.6, 2.8)
 
 const renderer = new WebGLRenderer({ antialias: true, alpha: false })
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
-viewport.appendChild(renderer.domElement)
+viewportStage.appendChild(renderer.domElement)
 
 const controls = new OrbitControls(camera, renderer.domElement)
 controls.enableDamping = true
@@ -200,15 +206,27 @@ function meshBaseName(name: string): string {
   return name.replace(/\.(fbx|glb|gltf)$/i, '') || 'points'
 }
 
-async function parseMeshBuffer(buffer: ArrayBuffer, name: string): Promise<Object3D> {
-  const lower = name.toLowerCase()
+function meshFormatFromName(name: string): 'fbx' | 'glb' | 'gltf' | null {
+  const lower = name.toLowerCase().split('?')[0] || ''
+  if (lower.endsWith('.fbx')) return 'fbx'
+  if (lower.endsWith('.glb')) return 'glb'
+  if (lower.endsWith('.gltf')) return 'gltf'
+  // Magic / fallback: GLB binary often arrives with a display title — sniff header.
+  return null
+}
 
-  if (lower.endsWith('.fbx')) {
+async function parseMeshBuffer(buffer: ArrayBuffer, name: string): Promise<Object3D> {
+  let kind = meshFormatFromName(name)
+  if (!kind && buffer.byteLength >= 4) {
+    const mag = String.fromCharCode(...new Uint8Array(buffer.slice(0, 4)))
+    if (mag === 'glTF') kind = 'glb'
+  }
+
+  if (kind === 'fbx') {
     return fbxLoader.parse(buffer, '')
   }
 
-  if (lower.endsWith('.glb') || lower.endsWith('.gltf')) {
-    // GLTFLoader.parseAsync returns { scene, scenes, animations, ... }
+  if (kind === 'glb' || kind === 'gltf') {
     const gltf = await gltfLoader.parseAsync(buffer, '')
     return gltf.scene
   }
@@ -228,7 +246,7 @@ function syncStreakResolution(): void {
 }
 
 function resize(): void {
-  const { clientWidth: w, clientHeight: h } = viewport
+  const { clientWidth: w, clientHeight: h } = viewportStage
   camera.aspect = w / Math.max(h, 1)
   camera.updateProjectionMatrix()
   renderer.setSize(w, h, false)
@@ -253,6 +271,7 @@ function applySceneParams(params: SceneParams): void {
   state.sizeY = p.sizeY
   state.brightness = p.brightness
   state.streaks = p.streaks
+  state.streakOccluded = p.streakOccluded
   state.streakThreshold = p.streakThreshold
   state.streakOpacity = p.streakOpacity
   state.streakWidth = p.streakWidth
@@ -287,6 +306,7 @@ function syncControlsFromState(): void {
   syncBackfaceCullButtons()
   syncDebugMeshButtons()
   syncStreaksButtons()
+  syncStreakOccludedButtons()
 }
 
 function buildSceneFile(title?: string): SceneFile {
@@ -305,6 +325,7 @@ function buildSceneFile(title?: string): SceneFile {
       sizeY: state.sizeY,
       brightness: state.brightness,
       streaks: state.streaks,
+      streakOccluded: state.streakOccluded,
       streakThreshold: state.streakThreshold,
       streakOpacity: state.streakOpacity,
       streakWidth: state.streakWidth,
@@ -322,8 +343,17 @@ function buildSceneFile(title?: string): SceneFile {
 
 let activeSceneModelUrl = ''
 
+/** Nested show/hide so scene→mesh loads don't flicker the overlay. */
+let sceneLoaderDepth = 0
+
+function setSceneLoader(on: boolean): void {
+  sceneLoaderDepth = Math.max(0, sceneLoaderDepth + (on ? 1 : -1))
+  sceneLoaderEl.hidden = sceneLoaderDepth === 0
+}
+
 async function loadSceneFromUrl(sceneUrl: string): Promise<void> {
   metaEl.textContent = `Загрузка сцены…`
+  setSceneLoader(true)
   try {
     const absoluteScene = sceneUrl.startsWith('http')
       ? sceneUrl
@@ -337,7 +367,13 @@ async function loadSceneFromUrl(sceneUrl: string): Promise<void> {
 
     const modelUrl = resolveSceneUrl(absoluteScene, sceneFile.model)
     activeSceneModelUrl = modelUrl
-    await loadMeshFromUrl(modelUrl, sceneFile.title || modelUrl.split('/').pop())
+    // Parse format from model path — never use scene title (no .glb extension).
+    const modelName =
+      decodeURIComponent(modelUrl.split('?')[0]?.split('/').pop() || '') || 'model.glb'
+    await loadMeshFromUrl(modelUrl, modelName)
+    if (!state.prepared) {
+      throw new Error(`Модель не загрузилась: ${modelUrl}`)
+    }
 
     if (sceneFile.camera) {
       const [px, py, pz] = sceneFile.camera.position
@@ -346,10 +382,13 @@ async function loadSceneFromUrl(sceneUrl: string): Promise<void> {
       controls.target.set(tx, ty, tz)
       controls.update()
     }
+    if (sceneFile.title) state.sourceName = sceneFile.title
     updateMeta(sceneFile.title ? `scene: ${sceneFile.title}` : '')
   } catch (err) {
     console.error(err)
     metaEl.textContent = `Ошибка сцены: ${err instanceof Error ? err.message : String(err)}`
+  } finally {
+    setSceneLoader(false)
   }
 }
 
@@ -370,7 +409,7 @@ function updateMeta(extra = ''): void {
     `seed: ${state.seed}  jitter: ${state.jitter.toFixed(3)}`,
     `brightness: ${state.brightness.toFixed(2)}`,
     `occluded opacity: ${state.occludedOpacity.toFixed(2)}`,
-    `streaks: ${state.streaks ? `on (thr ${state.streakThreshold.toFixed(2)})` : 'off'}`,
+    `streaks: ${state.streaks ? `on (thr ${state.streakThreshold.toFixed(2)}, occluded ${state.streakOccluded ? 'on' : 'off'})` : 'off'}`,
     `debug mesh: ${state.debugMesh ? 'on (points hidden)' : 'off'}`,
     texLine,
   ]
@@ -411,6 +450,13 @@ function syncStreaksButtons(): void {
   })
 }
 
+function syncStreakOccludedButtons(): void {
+  const key = state.streakOccluded ? 'on' : 'off'
+  streakOccludedGroup.querySelectorAll('button').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.getAttribute('data-streak-occluded') === key)
+  })
+}
+
 function refreshSceneOverlays(): void {
   disposeDepthProxy(depthProxy)
   depthProxy = null
@@ -447,6 +493,8 @@ function syncPointsVisibility(): void {
   const showStreaks = showPoints && state.streaks
   const soft = state.occludedOpacity > 0 && state.occludedOpacity < 1
   const depthOn = state.occludedOpacity < 1
+  const streakDepthOn = state.streakOccluded && depthOn
+  const streakSoft = state.streakOccluded && soft
 
   if (pointsFront) {
     pointsFront.visible = showPoints
@@ -459,11 +507,11 @@ function syncPointsVisibility(): void {
   }
   if (streaksFront) {
     streaksFront.visible = showStreaks
-    streakMaterialFront.depthTest = depthOn
+    streakMaterialFront.depthTest = streakDepthOn
     streakMaterialFront.depthFunc = LessEqualDepth
   }
   if (streaksBack) {
-    streaksBack.visible = showStreaks && soft
+    streaksBack.visible = showStreaks && streakSoft
   }
 }
 
@@ -491,7 +539,9 @@ function applyDisplayUniforms(): void {
   setStreakOpacity(streakMaterialFront, state.streakOpacity)
   setStreakOpacity(
     streakMaterialBack,
-    state.streakOpacity * state.occludedOpacity,
+    state.streakOccluded
+      ? state.streakOpacity * state.occludedOpacity
+      : state.streakOpacity,
   )
   syncStreakResolution()
   syncOccludedPointsVisibility()
@@ -619,6 +669,7 @@ async function loadMeshObject(object: Object3D, sourceName: string): Promise<voi
 async function loadMesh(file: File): Promise<void> {
   metaEl.textContent = `Загрузка ${file.name}…`
   setExportEnabled(false)
+  setSceneLoader(true)
 
   try {
     const object = await parseMeshFile(file)
@@ -627,6 +678,8 @@ async function loadMesh(file: File): Promise<void> {
     console.error(err)
     metaEl.textContent = `Ошибка загрузки: ${err instanceof Error ? err.message : String(err)}`
     setExportEnabled(false)
+  } finally {
+    setSceneLoader(false)
   }
 }
 
@@ -636,6 +689,7 @@ async function loadMeshFromUrl(url: string, displayName?: string): Promise<void>
     decodeURIComponent(url.split('?')[0]?.split('/').pop() || 'model.glb')
   metaEl.textContent = `Загрузка ${name}…`
   setExportEnabled(false)
+  setSceneLoader(true)
 
   try {
     const res = await fetch(url)
@@ -647,6 +701,8 @@ async function loadMeshFromUrl(url: string, displayName?: string): Promise<void>
     console.error(err)
     metaEl.textContent = `Ошибка загрузки: ${err instanceof Error ? err.message : String(err)}`
     setExportEnabled(false)
+  } finally {
+    setSceneLoader(false)
   }
 }
 
@@ -678,6 +734,12 @@ function startInboxWatcher(loadInitial: boolean): void {
   window.setInterval(() => {
     void tryLoadInboxLatest(false)
   }, 1500)
+}
+
+/** Only for local agent push — never fight with ?scene= / ?mesh=. */
+function maybeStartInboxWatcher(enabled: boolean): void {
+  if (!enabled) return
+  startInboxWatcher(true)
 }
 
 async function loadTextures(files: File[]): Promise<void> {
@@ -723,7 +785,74 @@ function bindDropzone(
   })
 }
 
+function bindPanelToggle(): void {
+  const app = document.querySelector<HTMLElement>('#app')
+  const toggle = document.querySelector<HTMLButtonElement>('#menu-toggle')
+  const closeBtn = document.querySelector<HTMLButtonElement>('#panel-close')
+  const backdrop = document.querySelector<HTMLElement>('#panel-backdrop')
+  if (!app || !toggle) return
+
+  const setOpen = (open: boolean) => {
+    app.classList.toggle('is-panel-open', open)
+    toggle.setAttribute('aria-expanded', open ? 'true' : 'false')
+    toggle.setAttribute('aria-label', open ? 'Закрыть настройки' : 'Открыть настройки')
+    if (backdrop) backdrop.hidden = !open
+  }
+
+  toggle.addEventListener('click', () => {
+    setOpen(!app.classList.contains('is-panel-open'))
+  })
+  closeBtn?.addEventListener('click', () => setOpen(false))
+  backdrop?.addEventListener('click', () => setOpen(false))
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') setOpen(false)
+  })
+}
+
+function bindDeviceSwitch(): void {
+  const app = document.querySelector<HTMLElement>('#app')
+  const switchRoot = document.querySelector<HTMLElement>('#device-switch')
+  if (!app || !switchRoot) return
+
+  const buttons = [...switchRoot.querySelectorAll<HTMLButtonElement>('[data-device]')]
+
+  const apply = (mode: 'desktop' | 'mobile') => {
+    app.classList.toggle('is-device-mobile', mode === 'mobile')
+    buttons.forEach((btn) => {
+      const active = btn.getAttribute('data-device') === mode
+      btn.classList.toggle('is-active', active)
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false')
+    })
+    try {
+      localStorage.setItem('mesh-points-device', mode)
+    } catch {
+      /* ignore */
+    }
+    // Stage size changes in mobile preview — refresh WebGL viewport.
+    requestAnimationFrame(() => resize())
+  }
+
+  switchRoot.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-device]')
+    if (!btn) return
+    const mode = btn.getAttribute('data-device')
+    if (mode !== 'desktop' && mode !== 'mobile') return
+    apply(mode)
+  })
+
+  let initial: 'desktop' | 'mobile' = 'desktop'
+  try {
+    const saved = localStorage.getItem('mesh-points-device')
+    if (saved === 'mobile' || saved === 'desktop') initial = saved
+  } catch {
+    /* ignore */
+  }
+  apply(initial)
+}
+
 function bindUi(): void {
+  bindPanelToggle()
+  bindDeviceSwitch()
   let rebuildTimer: number | null = null
   const scheduleRebuild = () => {
     if (!state.prepared) return
@@ -867,6 +996,18 @@ function bindUi(): void {
   })
   syncStreaksButtons()
 
+  streakOccludedGroup.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest('button')
+    if (!btn) return
+    const mode = btn.getAttribute('data-streak-occluded')
+    if (mode !== 'on' && mode !== 'off') return
+    state.streakOccluded = mode === 'on'
+    syncStreakOccludedButtons()
+    applyDisplayUniforms()
+    updateMeta()
+  })
+  syncStreakOccludedButtons()
+
   bindSliderWithNumber({
     slider: streakThresholdInput,
     number: streakThresholdValue,
@@ -1005,8 +1146,11 @@ const frame = (): void => {
 }
 
 window.addEventListener('resize', resize)
-resize()
+if (typeof ResizeObserver !== 'undefined') {
+  new ResizeObserver(() => resize()).observe(viewportStage)
+}
 bindUi()
+resize()
 setExportEnabled(false)
 updateMeta()
 
@@ -1027,7 +1171,7 @@ if (sceneParam) {
   void loadMeshFromUrl(absolute)
 }
 
-// Keep watching inbox so `npm run push` refreshes an already-open tab.
-startInboxWatcher(!sceneParam && !meshParam)
+// Inbox watcher is local-only helper; must not override library scenes.
+maybeStartInboxWatcher(!sceneParam && !meshParam)
 
 requestAnimationFrame(frame)

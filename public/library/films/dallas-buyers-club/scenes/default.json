@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "title": "Далласский клуб покупателей",
+  "model": "/library/films/dallas-buyers-club/models/model.glb",
+  "params": {
+    "count": 100000,
+    "jitter": 0.02,
+    "seed": 1,
+    "shape": "circle",
+    "sizeX": 2,
+    "sizeY": 2,
+    "brightness": 2,
+    "streaks": true,
+    "streakOccluded": true,
+    "streakThreshold": 0.6,
+    "streakOpacity": 0.1,
+    "streakWidth": 1,
+    "upAxis": "y",
+    "backfaceCull": true,
+    "occludedOpacity": 1,
+    "debugMesh": false
+  },
+  "camera": {
+    "position": [
+      2.4,
+      1.6,
+      2.8
+    ],
+    "target": [
+      0,
+      0,
+      0
+    ]
+  }
+}

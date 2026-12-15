@@ -12,6 +12,8 @@ export type SceneParams = {
   sizeY: number
   brightness: number
   streaks: boolean
+  /** When false, streaks ignore mesh depth / occluded opacity. */
+  streakOccluded: boolean
   streakThreshold: number
   streakOpacity: number
   streakWidth: number
@@ -36,20 +38,21 @@ export type SceneFile = {
 }
 
 export const DEFAULT_SCENE_PARAMS: SceneParams = {
-  count: 50000,
+  count: 100000,
   jitter: 0.02,
   seed: 1,
   shape: 'circle',
-  sizeX: 4,
-  sizeY: 4,
-  brightness: 1.5,
+  sizeX: 2,
+  sizeY: 2,
+  brightness: 2,
   streaks: true,
+  streakOccluded: true,
   streakThreshold: 0.6,
   streakOpacity: 0.1,
-  streakWidth: 2,
+  streakWidth: 1,
   upAxis: 'y',
   backfaceCull: true,
-  occludedOpacity: 0.3,
+  occludedOpacity: 1,
   debugMesh: false,
 }
 

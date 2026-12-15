@@ -22,7 +22,7 @@
 ## Локальный push в inbox (без library)
 
 ```bash
-cd /Users/v-omarov/fbx-points && npm run push -- /absolute/path/to/model.glb
+npm run push -- /absolute/path/to/model.glb
 ```
 
 Для постоянного хранения клади GLB в `public/library/.../models/`, обнови `scenes/default.json` и `index.json`.

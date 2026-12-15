@@ -1,0 +1,9 @@
+{
+  "id": "films/knight-seven-kingdoms/s1",
+  "type": "film",
+  "subtype": "series_season",
+  "title": "Рыцарь семи королевств",
+  "subtitle": "Сезон 1",
+  "series": "knight-seven-kingdoms",
+  "season": 1
+}

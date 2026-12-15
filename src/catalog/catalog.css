@@ -11,6 +11,21 @@
   gap: 28px;
 }
 
+@media (max-width: 600px) {
+  .catalog {
+    padding: 20px 16px 48px;
+    gap: 20px;
+  }
+
+  .catalog__header {
+    align-items: stretch;
+  }
+
+  .catalog__header .btn {
+    width: 100%;
+  }
+}
+
 .catalog__header {
   display: flex;
   flex-wrap: wrap;
