@@ -21,10 +21,10 @@ export function createStreakMaterial(): ShaderMaterial {
     vertexColors: true,
     side: DoubleSide,
     uniforms: {
-      uBrightness: { value: 1.5 } as IUniform<number>,
+      uBrightness: { value: 2 } as IUniform<number>,
       uThreshold: { value: 0.6 } as IUniform<number>,
       uOpacity: { value: 0.1 } as IUniform<number>,
-      uLineWidth: { value: 2 } as IUniform<number>,
+      uLineWidth: { value: 1 } as IUniform<number>,
       uResolution: { value: new Vector2(1, 1) },
       uBackfaceCull: { value: 1 } as IUniform<number>,
       uCullFade: { value: 0.18 } as IUniform<number>,

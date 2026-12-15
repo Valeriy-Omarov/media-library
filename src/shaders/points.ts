@@ -12,11 +12,11 @@ export function createPointsMaterial(): ShaderMaterial {
     // Mesh depth-prepass owns occlusion; points shouldn't punch holes in it.
     depthWrite: false,
     uniforms: {
-      uSizeX: { value: 4 } as IUniform<number>,
-      uSizeY: { value: 4 } as IUniform<number>,
+      uSizeX: { value: 2 } as IUniform<number>,
+      uSizeY: { value: 2 } as IUniform<number>,
       uShape: { value: 0 } as IUniform<number>, // 0 circle, 1 square
       uOpacity: { value: 1 } as IUniform<number>,
-      uBrightness: { value: 1.5 } as IUniform<number>,
+      uBrightness: { value: 2 } as IUniform<number>,
       uBackfaceCull: { value: 1 } as IUniform<number>,
       // Soft width around silhouette: fade alpha across facing ∈ [-fade, +fade].
       uCullFade: { value: 0.18 } as IUniform<number>,
