@@ -2,15 +2,6 @@
   "version": 1,
   "items": [
     {
-      "id": "films/dallas-buyers-club",
-      "type": "film",
-      "subtype": "movie",
-      "title": "Далласский клуб покупателей",
-      "path": "films/dallas-buyers-club",
-      "preview": "films/dallas-buyers-club/images/preview.png",
-      "scene": "films/dallas-buyers-club/scenes/default.json"
-    },
-    {
       "id": "films/interstellar",
       "type": "film",
       "subtype": "movie",
@@ -18,6 +9,15 @@
       "path": "films/interstellar",
       "preview": "films/interstellar/images/preview.png",
       "scene": "films/interstellar/scenes/default.json"
+    },
+    {
+      "id": "films/dallas-buyers-club",
+      "type": "film",
+      "subtype": "movie",
+      "title": "Далласский клуб покупателей",
+      "path": "films/dallas-buyers-club",
+      "preview": "films/dallas-buyers-club/images/preview.png",
+      "scene": "films/dallas-buyers-club/scenes/default.json"
     },
     {
       "id": "films/knight-seven-kingdoms/s1",

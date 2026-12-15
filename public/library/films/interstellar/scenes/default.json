@@ -1,7 +1,7 @@
 {
   "version": 1,
   "title": "Интерстеллар",
-  "model": "/library/films/interstellar/models/model.glb",
+  "model": "../models/model.glb",
   "params": {
     "count": 100000,
     "jitter": 0.02,
