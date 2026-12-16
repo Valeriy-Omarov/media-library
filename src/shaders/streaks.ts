@@ -9,9 +9,9 @@ import {
 } from 'three'
 
 /**
- * Screen-space vertical streaks as expanded quads (4 verts / point):
- * bottom edge locked to the point's projected position, top at NDC y ≈ +1.
- * Avoids gl_PointSize clamp and InstancedBufferGeometry quirks.
+ * Screen-space streaks as expanded quads (4 verts / point):
+ * one edge locked to the point; the other extends along uDirection
+ * (degrees: 0 = up, 90 = right, 180 = down, 270 = left) to the NDC edge.
  */
 export function createStreakMaterial(): ShaderMaterial {
   return new ShaderMaterial({
@@ -23,8 +23,13 @@ export function createStreakMaterial(): ShaderMaterial {
     uniforms: {
       uBrightness: { value: 2 } as IUniform<number>,
       uThreshold: { value: 0.6 } as IUniform<number>,
+      /** Keep 1/N of threshold-passing streaks (1 = all, 2/3/4 = thinner). */
+      uDivisor: { value: 1 } as IUniform<number>,
       uOpacity: { value: 0.1 } as IUniform<number>,
       uLineWidth: { value: 1 } as IUniform<number>,
+      uDirection: { value: 0 } as IUniform<number>,
+      /** Degrees of random spread around uDirection: 0 = parallel, 360 = fully random. */
+      uRandom: { value: 0 } as IUniform<number>,
       uResolution: { value: new Vector2(1, 1) },
       uBackfaceCull: { value: 1 } as IUniform<number>,
       uCullFade: { value: 0.18 } as IUniform<number>,
@@ -36,7 +41,10 @@ export function createStreakMaterial(): ShaderMaterial {
 
       uniform float uBrightness;
       uniform float uThreshold;
+      uniform float uDivisor;
       uniform float uLineWidth;
+      uniform float uDirection;
+      uniform float uRandom;
       uniform vec2 uResolution;
       uniform float uDepthBias;
 
@@ -45,10 +53,23 @@ export function createStreakMaterial(): ShaderMaterial {
       varying float vAlong;
       varying float vAlive;
 
+      // Stable 0..1 hash from world/local position (same for all 4 verts of a point).
+      float hash11(float n) {
+        return fract(sin(n) * 43758.5453123);
+      }
+      float hash31(vec3 p) {
+        return hash11(dot(p, vec3(127.1, 311.7, 74.7)));
+      }
+
       void main() {
         vColor = color * uBrightness;
         float luma = dot(color, vec3(0.299, 0.587, 0.114)) * uBrightness;
         vAlive = luma >= uThreshold ? 1.0 : 0.0;
+        // Thin threshold set: keep ~1/uDivisor of alive streaks (stable per point).
+        if (vAlive > 0.5 && uDivisor > 1.01) {
+          float thin = hash11(dot(position, vec3(269.5, 183.3, 419.2)));
+          vAlive = thin < (1.0 / uDivisor) ? 1.0 : 0.0;
+        }
 
         vec3 worldPos = (modelMatrix * vec4(position, 1.0)).xyz;
         vec3 worldNormal = normalize(mat3(modelMatrix) * aNormal);
@@ -70,13 +91,33 @@ export function createStreakMaterial(): ShaderMaterial {
         float ndcY = clip.y * invW;
         float ndcZ = clip.z * invW;
 
-        // aUv.y: 0 at point, 1 at top of screen.
-        float topY = 1.02;
-        float y = mix(ndcY, topY, aUv.y);
+        // 0° = up (+NDC Y), 90° = right (+NDC X).
+        // uRandom: angular spread in degrees around uDirection (0 = parallel, 360 = any way).
+        float jitter = (hash31(position) - 0.5) * uRandom;
+        float ang = (uDirection + jitter) * 0.017453292519943295;
+        vec2 dir = vec2(sin(ang), cos(ang));
+        float tMax = 1e6;
+        if (dir.x > 1e-5) tMax = min(tMax, (1.02 - ndcX) / dir.x);
+        else if (dir.x < -1e-5) tMax = min(tMax, (-1.02 - ndcX) / dir.x);
+        if (dir.y > 1e-5) tMax = min(tMax, (1.02 - ndcY) / dir.y);
+        else if (dir.y < -1e-5) tMax = min(tMax, (-1.02 - ndcY) / dir.y);
+        tMax = max(tMax, 0.0);
+
+        // aUv.y: 0 at point, 1 at far end along direction.
+        vec2 origin = vec2(ndcX, ndcY);
+        vec2 tip = origin + dir * tMax;
+        vec2 along = mix(origin, tip, aUv.y);
         vAlong = aUv.y;
 
-        float halfW = (uLineWidth * 0.5) * (2.0 / max(uResolution.x, 1.0));
-        float x = ndcX + (aUv.x - 0.5) * 2.0 * halfW;
+        // Pixel-constant width: offset in screen pixels, then back to NDC.
+        vec2 dirPx = normalize(vec2(dir.x * uResolution.x, dir.y * uResolution.y));
+        vec2 perpPx = vec2(-dirPx.y, dirPx.x);
+        vec2 offsetNdc = perpPx * ((aUv.x - 0.5) * uLineWidth) * vec2(
+          2.0 / max(uResolution.x, 1.0),
+          2.0 / max(uResolution.y, 1.0)
+        );
+        float x = along.x + offsetNdc.x;
+        float y = along.y + offsetNdc.y;
 
         gl_Position = vec4(x * clip.w, y * clip.w, ndcZ * clip.w, clip.w);
       }
@@ -179,12 +220,30 @@ export function setStreakThreshold(material: ShaderMaterial, threshold: number):
   material.uniforms.uThreshold.value = threshold
 }
 
+/** Keep 1/N of threshold-passing streaks. Allowed: 1, 2, 3, 4. */
+export function setStreakDivisor(material: ShaderMaterial, divisor: number): void {
+  const n = Math.round(divisor)
+  material.uniforms.uDivisor.value = n === 2 || n === 3 || n === 4 ? n : 1
+}
+
 export function setStreakOpacity(material: ShaderMaterial, opacity: number): void {
   material.uniforms.uOpacity.value = opacity
 }
 
 export function setStreakWidth(material: ShaderMaterial, widthPx: number): void {
   material.uniforms.uLineWidth.value = Math.max(widthPx, 0.25)
+}
+
+/** Degrees: 0 = up, 90 = right, 180 = down, 270 = left. */
+export function setStreakDirection(material: ShaderMaterial, degrees: number): void {
+  let d = degrees % 360
+  if (d < 0) d += 360
+  material.uniforms.uDirection.value = d
+}
+
+/** Degrees of random spread: 0 = all parallel, 360 = fully random directions. */
+export function setStreakRandom(material: ShaderMaterial, degrees: number): void {
+  material.uniforms.uRandom.value = Math.min(360, Math.max(0, degrees))
 }
 
 export function setStreakBrightness(material: ShaderMaterial, brightness: number): void {
