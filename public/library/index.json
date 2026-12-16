@@ -2,6 +2,15 @@
   "version": 1,
   "items": [
     {
+      "id": "films/forrest-gump-2",
+      "type": "film",
+      "subtype": "movie",
+      "title": "Forrest Gump",
+      "path": "films/forrest-gump-2",
+      "preview": "films/forrest-gump-2/images/preview.png",
+      "scene": "films/forrest-gump-2/scenes/default.json"
+    },
+    {
       "id": "films/forrest-gump",
       "type": "film",
       "subtype": "movie",
