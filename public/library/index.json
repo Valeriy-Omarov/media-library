@@ -2,6 +2,15 @@
   "version": 1,
   "items": [
     {
+      "id": "films/dallas-buyers-club-2",
+      "type": "film",
+      "subtype": "movie",
+      "title": "Dallas Buyers Club",
+      "path": "films/dallas-buyers-club-2",
+      "preview": "films/dallas-buyers-club-2/images/preview.png",
+      "scene": "films/dallas-buyers-club-2/scenes/default.json"
+    },
+    {
       "id": "films/pulp-fiction",
       "type": "film",
       "subtype": "movie",
