@@ -58,7 +58,8 @@ public/library/
 Рядом: `models/model.display.glb` — bake текстур (lift + compress) после Tripo; оригинал не трогать.  
 Во вьюере (Геометрия → Texture): **Display** (дефолт) / **Original**.  
 Display-params (**не** в JSON сцены) — глобальные дефолты вьюера: `DEFAULT_SCENE_PARAMS`.  
-Контракт: **`VIEWER_GLOBAL_DISPLAY.md`**.
+Контракт: **`VIEWER_GLOBAL_DISPLAY.md`**.  
+Правки, сделанные чатом пайплайна (Texture toggle, streak divisor): **`VIEWER_SYNC_FROM_PIPELINE_CHAT.md`** — прочитать в начале сессии.
 
 Локальный inbox (без library):
 
@@ -74,7 +75,7 @@ Inbox **не** должен перебивать `?scene=` / `?mesh=`.
 
 - GLB + FBX; формат брать из **пути файла**, не из title сцены.
 - Точки: count, jitter, seed, shape, size X/Y, brightness, soft backface, occluded opacity (depth proxy).
-- Линии (streaks): on/off, threshold, opacity, width; отдельно **Streak Occluded** On/Off.
+- Линии (streaks): on/off, threshold, **divisor ÷2/÷3/÷4**, opacity, width; отдельно **Streak Occluded** On/Off.
 - Группы контролов (accordion): геометрия / точки / линии / экспорт.
 - Мобильное меню (drawer) + на десктопе переключатель desktop/mobile preview.
 - Eye-loader по центру при загрузке сцены (indeterminate, без %).
@@ -107,7 +108,7 @@ Built-in дефолты: `src/lib/scene.ts` → `DEFAULT_SCENE_PARAMS`.
 
 ## Как работать
 
-1. Читать этот файл + актуальный код (`src/main.ts`, `src/lib/scene.ts`, `mesh/index.html`).
+1. Читать этот файл + `VIEWER_SYNC_FROM_PIPELINE_CHAT.md` + актуальный код (`src/main.ts`, `src/lib/scene.ts`, `mesh/index.html`).
 2. Менять только вьюер/каталог/library-структуру под задачу пользователя.
 3. После правок — локальный `npm run build`; на прод — только если сказал «кати» / «выкати».
 4. Коммиты/пуш — только по явной просьбе.
