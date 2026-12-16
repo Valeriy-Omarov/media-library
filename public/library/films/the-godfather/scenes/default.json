@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "title": "Крёстный отец",
+  "model": "../models/model.glb",
+  "camera": {
+    "position": [
+      2.4,
+      1.6,
+      2.8
+    ],
+    "target": [
+      0,
+      0,
+      0
+    ]
+  }
+}

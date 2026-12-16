@@ -2,6 +2,15 @@
   "version": 1,
   "items": [
     {
+      "id": "films/the-godfather",
+      "type": "film",
+      "subtype": "movie",
+      "title": "Крёстный отец",
+      "path": "films/the-godfather",
+      "preview": "films/the-godfather/images/preview.png",
+      "scene": "films/the-godfather/scenes/default.json"
+    },
+    {
       "id": "films/interstellar-2",
       "type": "film",
       "subtype": "movie",
