@@ -2,6 +2,15 @@
   "version": 1,
   "items": [
     {
+      "id": "films/the-green-mile",
+      "type": "film",
+      "subtype": "movie",
+      "title": "Зелёная миля",
+      "path": "films/the-green-mile",
+      "preview": "films/the-green-mile/images/preview.png",
+      "scene": "films/the-green-mile/scenes/default.json"
+    },
+    {
       "id": "films/inception",
       "type": "film",
       "subtype": "movie",
