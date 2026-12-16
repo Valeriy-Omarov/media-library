@@ -37,7 +37,9 @@ import {
   createStreakMesh,
   setStreakBackfaceCull,
   setStreakBrightness,
+  setStreakDirection,
   setStreakOpacity,
+  setStreakRandom,
   setStreakResolution,
   setStreakThreshold,
   setStreakWidth,
@@ -47,14 +49,23 @@ import { waitForObjectTextures } from './lib/waitTextures'
 import { buildDepthProxy, disposeDepthProxy } from './lib/depthProxy'
 import { buildMeshPreview, disposeMeshPreview } from './lib/meshPreview'
 import {
-  DEFAULT_SCENE_PARAMS,
   downloadSceneJson,
   fetchScene,
   resolveSceneUrl,
+  siblingDisplayModelUrl,
+  siblingOriginalModelUrl,
+  urlExists,
   type SceneFile,
-  type SceneParams,
   type UpAxis,
 } from './lib/scene'
+
+type TextureVariant = 'display' | 'original'
+import {
+  getActiveDisplayDefaults,
+  hydrateDisplayDefaultsFromServer,
+  saveDisplayDefaultsToServer,
+  snapshotParamsFrom,
+} from './lib/viewerDefaultsApi'
 
 export type { UpAxis }
 
@@ -72,12 +83,16 @@ type State = {
   streakThreshold: number
   streakOpacity: number
   streakWidth: number
+  streakDirection: number
+  streakRandom: number
   upAxis: UpAxis
   backfaceCull: boolean
   /** Opacity of points hidden behind the mesh. 0 = fully occluded, 1 = show through. */
   occludedOpacity: number
   /** Show original textured mesh; hide points. */
   debugMesh: boolean
+  /** Prefer baked display GLB when available (library sibling `*.display.glb`). */
+  textureVariant: TextureVariant
   prepared: PreparedScene | null
   cloud: PointCloud | null
   sourceName: string
@@ -99,12 +114,15 @@ const state: State = {
   streakThreshold: 0.6,
   streakOpacity: 0.05,
   streakWidth: 1,
+  streakDirection: 0,
+  streakRandom: 0,
   // FBXLoader usually already converts file up-axis → Three Y-up.
   // Extra Z-up correction double-rotates many files; keep Y as default.
   upAxis: 'y',
   backfaceCull: true,
   occludedOpacity: 0,
   debugMesh: false,
+  textureVariant: 'display',
   prepared: null,
   cloud: null,
   sourceName: '',
@@ -147,8 +165,15 @@ const streakOpacityInput = document.querySelector<HTMLInputElement>('#streak-opa
 const streakOpacityValue = document.querySelector<HTMLInputElement>('#streak-opacity-value')!
 const streakWidthInput = document.querySelector<HTMLInputElement>('#streak-width')!
 const streakWidthValue = document.querySelector<HTMLInputElement>('#streak-width-value')!
+const streakDirectionInput = document.querySelector<HTMLInputElement>('#streak-direction')!
+const streakDirectionValue = document.querySelector<HTMLInputElement>('#streak-direction-value')!
+const streakRandomInput = document.querySelector<HTMLInputElement>('#streak-random')!
+const streakRandomValue = document.querySelector<HTMLInputElement>('#streak-random-value')!
+const makeDefaultBtn = document.querySelector<HTMLButtonElement>('#make-default')!
+const makeDefaultStatus = document.querySelector<HTMLElement>('#make-default-status')!
 const shapeGroup = document.querySelector<HTMLElement>('#shape')!
 const upAxisGroup = document.querySelector<HTMLElement>('#up-axis')!
+const textureVariantGroup = document.querySelector<HTMLElement>('#texture-variant')!
 const backfaceCullGroup = document.querySelector<HTMLElement>('#backface-cull')!
 const debugMeshGroup = document.querySelector<HTMLElement>('#debug-mesh')!
 const occludedOpacityInput = document.querySelector<HTMLInputElement>('#occluded-opacity')!
@@ -261,8 +286,9 @@ function setExportEnabled(on: boolean): void {
   exportSceneBtn.disabled = !on
 }
 
-function applySceneParams(params: SceneParams): void {
-  const p = { ...DEFAULT_SCENE_PARAMS, ...params }
+/** Display settings are global (server/built-in active defaults), never from scene JSON. */
+function applyGlobalDisplayDefaults(): void {
+  const p = getActiveDisplayDefaults()
   state.count = p.count
   state.jitter = p.jitter
   state.seed = p.seed
@@ -275,6 +301,8 @@ function applySceneParams(params: SceneParams): void {
   state.streakThreshold = p.streakThreshold
   state.streakOpacity = p.streakOpacity
   state.streakWidth = p.streakWidth
+  state.streakDirection = p.streakDirection
+  state.streakRandom = p.streakRandom
   state.upAxis = p.upAxis
   state.backfaceCull = p.backfaceCull
   state.occludedOpacity = p.occludedOpacity
@@ -299,41 +327,29 @@ function syncControlsFromState(): void {
   streakOpacityValue.value = state.streakOpacity.toFixed(2)
   streakWidthInput.value = String(state.streakWidth)
   streakWidthValue.value = String(state.streakWidth)
+  streakDirectionInput.value = String(state.streakDirection)
+  streakDirectionValue.value = String(Math.round(state.streakDirection))
+  streakRandomInput.value = String(state.streakRandom)
+  streakRandomValue.value = String(Math.round(state.streakRandom))
   occludedOpacityInput.value = String(state.occludedOpacity)
   occludedOpacityValue.value = state.occludedOpacity.toFixed(2)
   syncShapeButtons()
   syncUpAxisButtons()
   syncBackfaceCullButtons()
   syncDebugMeshButtons()
+  syncTextureVariantButtons()
   syncStreaksButtons()
   syncStreakOccludedButtons()
 }
 
+/** Library scene export (version 2): model + camera, no display params. */
 function buildSceneFile(title?: string): SceneFile {
   return {
-    version: 1,
+    version: 2,
     title: title || state.sourceName || 'Untitled scene',
     model: state.sourceName.startsWith('/')
       ? state.sourceName
       : state.sourceName,
-    params: {
-      count: state.count,
-      jitter: state.jitter,
-      seed: state.seed,
-      shape: state.shape,
-      sizeX: state.sizeX,
-      sizeY: state.sizeY,
-      brightness: state.brightness,
-      streaks: state.streaks,
-      streakOccluded: state.streakOccluded,
-      streakThreshold: state.streakThreshold,
-      streakOpacity: state.streakOpacity,
-      streakWidth: state.streakWidth,
-      upAxis: state.upAxis,
-      backfaceCull: state.backfaceCull,
-      occludedOpacity: state.occludedOpacity,
-      debugMesh: state.debugMesh,
-    },
     camera: {
       position: [camera.position.x, camera.position.y, camera.position.z],
       target: [controls.target.x, controls.target.y, controls.target.z],
@@ -341,7 +357,10 @@ function buildSceneFile(title?: string): SceneFile {
   }
 }
 
-let activeSceneModelUrl = ''
+/** Scene JSON `model` URL (always the Tripo original when from library). */
+let activeSceneOriginalModelUrl = ''
+/** True when sibling `*.display.glb` exists for the current scene model. */
+let activeSceneDisplayAvailable = false
 
 /** Nested show/hide so scene→mesh loads don't flicker the overlay. */
 let sceneLoaderDepth = 0
@@ -349,6 +368,33 @@ let sceneLoaderDepth = 0
 function setSceneLoader(on: boolean): void {
   sceneLoaderDepth = Math.max(0, sceneLoaderDepth + (on ? 1 : -1))
   sceneLoaderEl.hidden = sceneLoaderDepth === 0
+}
+
+function resolveActiveModelUrl(): string {
+  if (!activeSceneOriginalModelUrl) return ''
+  if (state.textureVariant === 'display' && activeSceneDisplayAvailable) {
+    return siblingDisplayModelUrl(activeSceneOriginalModelUrl) || activeSceneOriginalModelUrl
+  }
+  return siblingOriginalModelUrl(activeSceneOriginalModelUrl)
+}
+
+function syncTextureVariantButtons(): void {
+  const displayBtn = textureVariantGroup.querySelector<HTMLButtonElement>(
+    'button[data-texture="display"]',
+  )
+  if (displayBtn) {
+    displayBtn.disabled = !activeSceneDisplayAvailable
+    displayBtn.title = activeSceneDisplayAvailable
+      ? 'Baked textures (lift + highlight compress)'
+      : 'No model.display.glb next to this model'
+  }
+  const active =
+    state.textureVariant === 'display' && activeSceneDisplayAvailable
+      ? 'display'
+      : 'original'
+  textureVariantGroup.querySelectorAll('button').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.getAttribute('data-texture') === active)
+  })
 }
 
 async function loadSceneFromUrl(sceneUrl: string): Promise<void> {
@@ -361,18 +407,27 @@ async function loadSceneFromUrl(sceneUrl: string): Promise<void> {
         ? sceneUrl
         : `/${sceneUrl}`
     const sceneFile = await fetchScene(absoluteScene)
-    applySceneParams(sceneFile.params)
+    // Ignore deprecated scene.params (v1); display is always global defaults.
+    applyGlobalDisplayDefaults()
     syncControlsFromState()
     applyDisplayUniforms()
 
     const modelUrl = resolveSceneUrl(absoluteScene, sceneFile.model)
-    activeSceneModelUrl = modelUrl
+    activeSceneOriginalModelUrl = siblingOriginalModelUrl(modelUrl)
+    const displayUrl = siblingDisplayModelUrl(activeSceneOriginalModelUrl)
+    activeSceneDisplayAvailable = displayUrl ? await urlExists(displayUrl) : false
+    if (state.textureVariant === 'display' && !activeSceneDisplayAvailable) {
+      state.textureVariant = 'original'
+    }
+    syncTextureVariantButtons()
+
+    const loadUrl = resolveActiveModelUrl()
     // Parse format from model path — never use scene title (no .glb extension).
     const modelName =
-      decodeURIComponent(modelUrl.split('?')[0]?.split('/').pop() || '') || 'model.glb'
-    await loadMeshFromUrl(modelUrl, modelName)
+      decodeURIComponent(loadUrl.split('?')[0]?.split('/').pop() || '') || 'model.glb'
+    await loadMeshFromUrl(loadUrl, modelName)
     if (!state.prepared) {
-      throw new Error(`Модель не загрузилась: ${modelUrl}`)
+      throw new Error(`Модель не загрузилась: ${loadUrl}`)
     }
 
     if (sceneFile.camera) {
@@ -409,8 +464,13 @@ function updateMeta(extra = ''): void {
     `seed: ${state.seed}  jitter: ${state.jitter.toFixed(3)}`,
     `brightness: ${state.brightness.toFixed(2)}`,
     `occluded opacity: ${state.occludedOpacity.toFixed(2)}`,
-    `streaks: ${state.streaks ? `on (thr ${state.streakThreshold.toFixed(2)}, occluded ${state.streakOccluded ? 'on' : 'off'})` : 'off'}`,
+    `streaks: ${state.streaks ? `on (thr ${state.streakThreshold.toFixed(2)}, dir ${Math.round(state.streakDirection)}°, occluded ${state.streakOccluded ? 'on' : 'off'})` : 'off'}`,
     `debug mesh: ${state.debugMesh ? 'on (points hidden)' : 'off'}`,
+    `texture: ${
+      state.textureVariant === 'display' && activeSceneDisplayAvailable
+        ? 'display'
+        : 'original'
+    }${activeSceneDisplayAvailable ? '' : ' (no display.glb)'}`,
     texLine,
   ]
   if (extra) lines.push(extra)
@@ -534,6 +594,8 @@ function applyDisplayUniforms(): void {
     setStreakBrightness(mat, state.brightness)
     setStreakThreshold(mat, state.streakThreshold)
     setStreakWidth(mat, state.streakWidth)
+    setStreakDirection(mat, state.streakDirection)
+    setStreakRandom(mat, state.streakRandom)
     setStreakBackfaceCull(mat, state.backfaceCull)
   }
   setStreakOpacity(streakMaterialFront, state.streakOpacity)
@@ -670,6 +732,9 @@ async function loadMesh(file: File): Promise<void> {
   metaEl.textContent = `Загрузка ${file.name}…`
   setExportEnabled(false)
   setSceneLoader(true)
+  activeSceneOriginalModelUrl = ''
+  activeSceneDisplayAvailable = false
+  syncTextureVariantButtons()
 
   try {
     const object = await parseMeshFile(file)
@@ -692,7 +757,9 @@ async function loadMeshFromUrl(url: string, displayName?: string): Promise<void>
   setSceneLoader(true)
 
   try {
-    const res = await fetch(url)
+    // Bypass browser HTTP cache: same /models/model.glb URL after remesh must reload.
+    const fetchUrl = url.includes('?') ? `${url}&_=${Date.now()}` : `${url}?_=${Date.now()}`
+    const res = await fetch(fetchUrl, { cache: 'no-store' })
     if (!res.ok) throw new Error(`${res.status} ${res.statusText} — ${url}`)
     const buffer = await res.arrayBuffer()
     const object = await parseMeshBuffer(buffer, name)
@@ -1038,6 +1105,55 @@ function bindUi(): void {
     onChange: (n) => { state.streakWidth = n },
     rebuild: false,
   })
+  bindSliderWithNumber({
+    slider: streakDirectionInput,
+    number: streakDirectionValue,
+    format: (n) => String(Math.round(n)),
+    parse: (n) => {
+      let d = n % 360
+      if (d < 0) d += 360
+      return d
+    },
+    get: () => state.streakDirection,
+    onChange: (n) => {
+      state.streakDirection = n
+    },
+    rebuild: false,
+  })
+  bindSliderWithNumber({
+    slider: streakRandomInput,
+    number: streakRandomValue,
+    format: (n) => String(Math.round(n)),
+    parse: (n) => Math.min(360, Math.max(0, n)),
+    get: () => state.streakRandom,
+    onChange: (n) => {
+      state.streakRandom = n
+    },
+    rebuild: false,
+  })
+
+  makeDefaultBtn.addEventListener('click', () => {
+    void (async () => {
+      const password = window.prompt('Пароль для записи дефолтов')
+      if (password === null) return
+      makeDefaultBtn.disabled = true
+      makeDefaultStatus.hidden = false
+      makeDefaultStatus.textContent = 'Сохраняю…'
+      try {
+        const params = snapshotParamsFrom(state)
+        const saved = await saveDisplayDefaultsToServer(params, password)
+        applyGlobalDisplayDefaults()
+        syncControlsFromState()
+        applyDisplayUniforms()
+        makeDefaultStatus.textContent = `Сохранено (rev ${saved.revision}) — на всех устройствах`
+      } catch (err) {
+        makeDefaultStatus.textContent =
+          err instanceof Error ? err.message : 'Ошибка сохранения'
+      } finally {
+        makeDefaultBtn.disabled = false
+      }
+    })()
+  })
 
   shapeGroup.addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest('button')
@@ -1072,6 +1188,44 @@ function bindUi(): void {
     updateMeta()
   })
   syncDebugMeshButtons()
+
+  textureVariantGroup.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest('button')
+    if (!btn || btn.disabled) return
+    const mode = btn.getAttribute('data-texture')
+    if (mode !== 'display' && mode !== 'original') return
+    if (mode === 'display' && !activeSceneDisplayAvailable) return
+    if (mode === state.textureVariant) return
+    const prevCam = {
+      position: camera.position.clone(),
+      target: controls.target.clone(),
+    }
+    state.textureVariant = mode
+    syncTextureVariantButtons()
+    const url = resolveActiveModelUrl()
+    if (!url) {
+      updateMeta()
+      return
+    }
+    const modelName =
+      decodeURIComponent(url.split('?')[0]?.split('/').pop() || '') || 'model.glb'
+    void (async () => {
+      setSceneLoader(true)
+      try {
+        await loadMeshFromUrl(url, modelName)
+        camera.position.copy(prevCam.position)
+        controls.target.copy(prevCam.target)
+        controls.update()
+        updateMeta()
+      } catch (err) {
+        console.error(err)
+        metaEl.textContent = `Ошибка текстуры: ${err instanceof Error ? err.message : String(err)}`
+      } finally {
+        setSceneLoader(false)
+      }
+    })()
+  })
+  syncTextureVariantButtons()
 
   bindSliderWithNumber({
     slider: occludedOpacityInput,
@@ -1118,8 +1272,8 @@ function bindUi(): void {
   exportSceneBtn.addEventListener('click', () => {
     if (!state.cloud) return
     const scene = buildSceneFile()
-    // Prefer library model URL when opened via ?scene=
-    if (activeSceneModelUrl) scene.model = activeSceneModelUrl
+    // Prefer library original model URL when opened via ?scene=
+    if (activeSceneOriginalModelUrl) scene.model = activeSceneOriginalModelUrl
     downloadSceneJson(scene, `${baseName(state.sourceName) || 'scene'}.scene.json`)
   })
 
@@ -1153,25 +1307,31 @@ bindUi()
 resize()
 setExportEnabled(false)
 updateMeta()
-
-const bootParams = new URLSearchParams(window.location.search)
-const sceneParam = bootParams.get('scene')
-const meshParam = bootParams.get('mesh')
-const meshTs = Number(bootParams.get('t') || 0)
-if (Number.isFinite(meshTs) && meshTs > 0) lastInboxTs = meshTs
-
-if (sceneParam) {
-  void loadSceneFromUrl(sceneParam)
-} else if (meshParam) {
-  const absolute = meshParam.startsWith('http')
-    ? meshParam
-    : meshParam.startsWith('/')
-      ? meshParam
-      : `/${meshParam}`
-  void loadMeshFromUrl(absolute)
-}
-
-// Inbox watcher is local-only helper; must not override library scenes.
-maybeStartInboxWatcher(!sceneParam && !meshParam)
-
 requestAnimationFrame(frame)
+
+void (async () => {
+  await hydrateDisplayDefaultsFromServer()
+  applyGlobalDisplayDefaults()
+  syncControlsFromState()
+  applyDisplayUniforms()
+
+  const bootParams = new URLSearchParams(window.location.search)
+  const sceneParam = bootParams.get('scene')
+  const meshParam = bootParams.get('mesh')
+  const meshTs = Number(bootParams.get('t') || 0)
+  if (Number.isFinite(meshTs) && meshTs > 0) lastInboxTs = meshTs
+
+  if (sceneParam) {
+    await loadSceneFromUrl(sceneParam)
+  } else if (meshParam) {
+    const absolute = meshParam.startsWith('http')
+      ? meshParam
+      : meshParam.startsWith('/')
+        ? meshParam
+        : `/${meshParam}`
+    await loadMeshFromUrl(absolute)
+  }
+
+  // Inbox watcher is local-only helper; must not override library scenes.
+  maybeStartInboxWatcher(!sceneParam && !meshParam)
+})()

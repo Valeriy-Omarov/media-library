@@ -54,9 +54,11 @@ public/library/
 /mesh/?scene=/library/films/.../scenes/default.json
 ```
 
-`scenes/default.json`: `model` + опционально `camera` (+ `title`).  
+`scenes/default.json`: `model` → `../models/model.glb` + опционально `camera` (+ `title`).  
+Рядом: `models/model.display.glb` — bake текстур (lift + compress) после Tripo; оригинал не трогать.  
+Во вьюере (Геометрия → Texture): **Display** (дефолт) / **Original**.  
 Display-params (**не** в JSON сцены) — глобальные дефолты вьюера: `DEFAULT_SCENE_PARAMS`.  
-Контракт и задача на правки: **`VIEWER_GLOBAL_DISPLAY.md`** (обязательно прочитать перед работой с scene JSON / params).
+Контракт: **`VIEWER_GLOBAL_DISPLAY.md`**.
 
 Локальный inbox (без library):
 
@@ -78,8 +80,10 @@ Inbox **не** должен перебивать `?scene=` / `?mesh=`.
 - Eye-loader по центру при загрузке сцены (indeterminate, без %).
 - Debug: показ исходного меша с текстурой.
 
-Актуальные дефолты отображения — только в коде: `src/lib/scene.ts` → `DEFAULT_SCENE_PARAMS`.  
-Не выдумывать числа из памяти чата — читать файлы. Не читать `params` из scene JSON в library.
+Built-in дефолты: `src/lib/scene.ts` → `DEFAULT_SCENE_PARAMS`.  
+На проде поверх них — shared store через `/api/viewer-defaults` (Netlify Blobs).  
+Кнопка **Make Default** (пароль `VIEWER_DEFAULTS_PASSWORD` / `1234`) перезаписывает серверные дефолты для всех устройств.  
+Не читать `params` из scene JSON в library.
 
 ---
 

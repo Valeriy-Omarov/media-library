@@ -9,6 +9,12 @@ Display-params (count, jitter, brightness, streaks, occluded opacity, shape size
 Пайплайн больше **не** пишет `params` в новые `scenes/default.json` (`version: 2`: только `title`, `model`, `camera`).  
 Старые файлы (`version: 1` + `params`) ещё лежат в library — их не обязательно переписывать.
 
+После Tripo пайплайн кладёт **два GLB**:
+- `models/model.glb` — оригинал
+- `models/model.display.glb` — те же меши, текстуры после bake (lift теней + soft-compress бликов)
+
+Вьюер: переключатель **Texture: Display / Original** в блоке «Геометрия». Дефолт Display; если `*.display.glb` нет — Original. Remap яркости **не** делается в рантайме вьюера.
+
 ## Что сделать во вьюере (`~/fbx-points`)
 
 ### 1. Единый источник params

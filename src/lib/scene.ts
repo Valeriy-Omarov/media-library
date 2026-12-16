@@ -2,7 +2,7 @@ import type { PointShape } from '../shaders/points'
 
 export type UpAxis = 'y' | 'z'
 
-/** Serializable Mesh → Points scene for the Netlify library. */
+/** Global Mesh → Points display settings (viewer runtime, not scene JSON). */
 export type SceneParams = {
   count: number
   jitter: number
@@ -17,6 +17,10 @@ export type SceneParams = {
   streakThreshold: number
   streakOpacity: number
   streakWidth: number
+  /** Degrees: 0 = up, 90 = right, 180 = down, 270 = left. */
+  streakDirection: number
+  /** Degrees of random spread around direction: 0 = parallel, 360 = fully random. */
+  streakRandom: number
   upAxis: UpAxis
   backfaceCull: boolean
   occludedOpacity: number
@@ -28,12 +32,18 @@ export type SceneCamera = {
   target: [number, number, number]
 }
 
+/**
+ * Library scene file.
+ * - version 2: title, model, camera — no display params
+ * - version 1: may still include deprecated `params` (ignored by the viewer)
+ */
 export type SceneFile = {
-  version: 1
+  version: 1 | 2
   title?: string
   /** Absolute site path or relative URL to .glb/.fbx/.gltf */
   model: string
-  params: SceneParams
+  /** @deprecated Display settings are global; ignored on load. */
+  params?: SceneParams
   camera?: SceneCamera
 }
 
@@ -50,6 +60,8 @@ export const DEFAULT_SCENE_PARAMS: SceneParams = {
   streakThreshold: 0.6,
   streakOpacity: 0.05,
   streakWidth: 1,
+  streakDirection: 0,
+  streakRandom: 0,
   upAxis: 'y',
   backfaceCull: true,
   occludedOpacity: 0,
@@ -65,14 +77,55 @@ export function resolveSceneUrl(sceneUrl: string, modelPath: string): string {
   return new URL(modelPath, base).pathname
 }
 
+/** Strip query/hash; path only. */
+function modelPathOnly(modelUrl: string): string {
+  return modelUrl.split('?')[0]?.split('#')[0] || modelUrl
+}
+
+/**
+ * Sibling display GLB: `model.glb` → `model.display.glb`.
+ * Returns null if the URL is not a .glb or already a display file.
+ */
+export function siblingDisplayModelUrl(modelUrl: string): string | null {
+  const path = modelPathOnly(modelUrl)
+  if (!/\.glb$/i.test(path) || /\.display\.glb$/i.test(path)) return null
+  return path.replace(/\.glb$/i, '.display.glb')
+}
+
+/** Original Tripo GLB next to a display file (or the URL itself). */
+export function siblingOriginalModelUrl(modelUrl: string): string {
+  const path = modelPathOnly(modelUrl)
+  if (/\.display\.glb$/i.test(path)) return path.replace(/\.display\.glb$/i, '.glb')
+  return path
+}
+
+export async function urlExists(url: string): Promise<boolean> {
+  try {
+    const head = await fetch(url, { method: 'HEAD', cache: 'no-store' })
+    if (head.ok) return true
+    // Some static hosts disallow HEAD — fall back to ranged GET.
+    if (head.status === 405 || head.status === 501) {
+      const get = await fetch(url, {
+        method: 'GET',
+        headers: { Range: 'bytes=0-0' },
+        cache: 'no-store',
+      })
+      return get.ok || get.status === 206
+    }
+    return false
+  } catch {
+    return false
+  }
+}
+
 export async function fetchScene(url: string): Promise<SceneFile> {
   const res = await fetch(url, { cache: 'no-store' })
   if (!res.ok) throw new Error(`Scene ${res.status}: ${url}`)
-  const data = (await res.json()) as SceneFile
-  if (!data || data.version !== 1 || !data.model || !data.params) {
-    throw new Error('Invalid scene JSON (need version, model, params)')
+  const data = (await res.json()) as Partial<SceneFile>
+  if (!data || (data.version !== 1 && data.version !== 2) || typeof data.model !== 'string' || !data.model) {
+    throw new Error('Invalid scene JSON (need version 1|2 and model)')
   }
-  return data
+  return data as SceneFile
 }
 
 export function downloadSceneJson(scene: SceneFile, filename: string): void {
