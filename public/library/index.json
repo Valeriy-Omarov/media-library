@@ -2,6 +2,15 @@
   "version": 1,
   "items": [
     {
+      "id": "films/pulp-fiction",
+      "type": "film",
+      "subtype": "movie",
+      "title": "Pulp Fiction",
+      "path": "films/pulp-fiction",
+      "preview": "films/pulp-fiction/images/preview.png",
+      "scene": "films/pulp-fiction/scenes/default.json"
+    },
+    {
       "id": "films/forrest-gump-2",
       "type": "film",
       "subtype": "movie",
