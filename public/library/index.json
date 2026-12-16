@@ -2,6 +2,15 @@
   "version": 1,
   "items": [
     {
+      "id": "films/forrest-gump",
+      "type": "film",
+      "subtype": "movie",
+      "title": "Forrest Gump",
+      "path": "films/forrest-gump",
+      "preview": "films/forrest-gump/images/preview.png",
+      "scene": "films/forrest-gump/scenes/default.json"
+    },
+    {
       "id": "films/the-green-mile",
       "type": "film",
       "subtype": "movie",
