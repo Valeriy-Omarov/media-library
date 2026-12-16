@@ -2,6 +2,15 @@
   "version": 1,
   "items": [
     {
+      "id": "films/interstellar-2",
+      "type": "film",
+      "subtype": "movie",
+      "title": "Интерстеллар",
+      "path": "films/interstellar-2",
+      "preview": "films/interstellar-2/images/preview.png",
+      "scene": "films/interstellar-2/scenes/default.json"
+    },
+    {
       "id": "films/dallas-buyers-club-2",
       "type": "film",
       "subtype": "movie",
