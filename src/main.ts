@@ -38,6 +38,7 @@ import {
   setStreakBackfaceCull,
   setStreakBrightness,
   setStreakDirection,
+  setStreakDivisor,
   setStreakOpacity,
   setStreakRandom,
   setStreakResolution,
@@ -81,6 +82,7 @@ type State = {
   /** When false, streaks ignore mesh depth / occluded opacity. */
   streakOccluded: boolean
   streakThreshold: number
+  streakDivisor: 1 | 2 | 3 | 4
   streakOpacity: number
   streakWidth: number
   streakDirection: number
@@ -112,6 +114,7 @@ const state: State = {
   streaks: true,
   streakOccluded: false,
   streakThreshold: 0.6,
+  streakDivisor: 1,
   streakOpacity: 0.05,
   streakWidth: 1,
   streakDirection: 0,
@@ -159,6 +162,7 @@ const brightnessInput = document.querySelector<HTMLInputElement>('#brightness')!
 const brightnessValue = document.querySelector<HTMLInputElement>('#brightness-value')!
 const streaksGroup = document.querySelector<HTMLElement>('#streaks')!
 const streakOccludedGroup = document.querySelector<HTMLElement>('#streak-occluded')!
+const streakDivisorGroup = document.querySelector<HTMLElement>('#streak-divisor')!
 const streakThresholdInput = document.querySelector<HTMLInputElement>('#streak-threshold')!
 const streakThresholdValue = document.querySelector<HTMLInputElement>('#streak-threshold-value')!
 const streakOpacityInput = document.querySelector<HTMLInputElement>('#streak-opacity')!
@@ -299,6 +303,10 @@ function applyGlobalDisplayDefaults(): void {
   state.streaks = p.streaks
   state.streakOccluded = p.streakOccluded
   state.streakThreshold = p.streakThreshold
+  state.streakDivisor =
+    p.streakDivisor === 2 || p.streakDivisor === 3 || p.streakDivisor === 4
+      ? p.streakDivisor
+      : 1
   state.streakOpacity = p.streakOpacity
   state.streakWidth = p.streakWidth
   state.streakDirection = p.streakDirection
@@ -340,6 +348,7 @@ function syncControlsFromState(): void {
   syncTextureVariantButtons()
   syncStreaksButtons()
   syncStreakOccludedButtons()
+  syncStreakDivisorButtons()
 }
 
 /** Library scene export (version 2): model + camera, no display params. */
@@ -464,7 +473,7 @@ function updateMeta(extra = ''): void {
     `seed: ${state.seed}  jitter: ${state.jitter.toFixed(3)}`,
     `brightness: ${state.brightness.toFixed(2)}`,
     `occluded opacity: ${state.occludedOpacity.toFixed(2)}`,
-    `streaks: ${state.streaks ? `on (thr ${state.streakThreshold.toFixed(2)}, dir ${Math.round(state.streakDirection)}°, occluded ${state.streakOccluded ? 'on' : 'off'})` : 'off'}`,
+    `streaks: ${state.streaks ? `on (thr ${state.streakThreshold.toFixed(2)}, ÷${state.streakDivisor}, dir ${Math.round(state.streakDirection)}°, occluded ${state.streakOccluded ? 'on' : 'off'})` : 'off'}`,
     `debug mesh: ${state.debugMesh ? 'on (points hidden)' : 'off'}`,
     `texture: ${
       state.textureVariant === 'display' && activeSceneDisplayAvailable
@@ -514,6 +523,13 @@ function syncStreakOccludedButtons(): void {
   const key = state.streakOccluded ? 'on' : 'off'
   streakOccludedGroup.querySelectorAll('button').forEach((btn) => {
     btn.classList.toggle('is-active', btn.getAttribute('data-streak-occluded') === key)
+  })
+}
+
+function syncStreakDivisorButtons(): void {
+  const key = String(state.streakDivisor)
+  streakDivisorGroup.querySelectorAll('button').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.getAttribute('data-streak-divisor') === key)
   })
 }
 
@@ -593,6 +609,7 @@ function applyDisplayUniforms(): void {
   for (const mat of [streakMaterialFront, streakMaterialBack]) {
     setStreakBrightness(mat, state.brightness)
     setStreakThreshold(mat, state.streakThreshold)
+    setStreakDivisor(mat, state.streakDivisor)
     setStreakWidth(mat, state.streakWidth)
     setStreakDirection(mat, state.streakDirection)
     setStreakRandom(mat, state.streakRandom)
@@ -1087,6 +1104,18 @@ function bindUi(): void {
     },
     rebuild: false,
   })
+  streakDivisorGroup.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest('button')
+    if (!btn) return
+    const raw = btn.getAttribute('data-streak-divisor')
+    const n = raw ? Number(raw) : NaN
+    if (n !== 1 && n !== 2 && n !== 3 && n !== 4) return
+    state.streakDivisor = n
+    syncStreakDivisorButtons()
+    applyDisplayUniforms()
+    updateMeta()
+  })
+  syncStreakDivisorButtons()
   bindSliderWithNumber({
     slider: streakOpacityInput,
     number: streakOpacityValue,

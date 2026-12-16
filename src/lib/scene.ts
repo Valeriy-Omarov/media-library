@@ -15,6 +15,8 @@ export type SceneParams = {
   /** When false, streaks ignore mesh depth / occluded opacity. */
   streakOccluded: boolean
   streakThreshold: number
+  /** Keep 1/N of threshold-passing streaks: 1 | 2 | 3 | 4. */
+  streakDivisor: 1 | 2 | 3 | 4
   streakOpacity: number
   streakWidth: number
   /** Degrees: 0 = up, 90 = right, 180 = down, 270 = left. */
@@ -58,6 +60,7 @@ export const DEFAULT_SCENE_PARAMS: SceneParams = {
   streaks: true,
   streakOccluded: false,
   streakThreshold: 0.6,
+  streakDivisor: 1,
   streakOpacity: 0.05,
   streakWidth: 1,
   streakDirection: 0,
